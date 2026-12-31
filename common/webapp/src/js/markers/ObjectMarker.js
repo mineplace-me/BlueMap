@@ -24,7 +24,7 @@
  */
 import {Marker} from "./Marker";
 import {CSS2DObject} from "../util/CSS2DRenderer";
-import {animate, htmlToElement} from "../util/Utils";
+import {animate, dismissOnOutsideInteraction, htmlToElement} from "../util/Utils";
 import {Vector3} from "three";
 
 export class ObjectMarker extends Marker {
@@ -43,6 +43,13 @@ export class ObjectMarker extends Marker {
         this.data.newTab = true;
 
         this.lastClick = -1;
+    }
+
+    dispose() {
+        for (const child of [...this.children]) {
+            if (child instanceof LabelPopup) child.dispose();
+        }
+        super.dispose();
     }
 
     onClick(event) {
@@ -122,40 +129,30 @@ export class LabelPopup extends CSS2DObject {
         let targetOpacity = this.element.style.opacity || 1;
 
         this.element.style.opacity = 0;
-        let inAnimation = animate(progress => {
+        this.animation = animate(progress => {
             this.element.style.opacity = (progress * targetOpacity).toString();
         }, 300);
 
         if (autoClose) {
-            let removeHandler = evt => {
-                if (evt.composedPath().includes(this.element)) return;
-
-                inAnimation.cancel();
-                this.close();
-
-                window.removeEventListener("mousedown", removeHandler);
-                window.removeEventListener("touchstart", removeHandler);
-                window.removeEventListener("keydown", removeHandler);
-                window.removeEventListener("mousewheel", removeHandler);
-            };
-
-            // add listeners delayed to prevent closing
-            window.setTimeout(() => {
-                window.addEventListener("mousedown", removeHandler);
-                window.addEventListener("touchstart", removeHandler, { passive: true });
-                window.addEventListener("keydown", removeHandler);
-                window.addEventListener("mousewheel", removeHandler);
-            }, 100);
+            this.cancelDismiss = dismissOnOutsideInteraction(this.element, () => this.close(), 100);
         }
+    }
+
+    dispose() {
+        this.cancelDismiss?.();
+        this.animation?.cancel();
+        this.removeFromParent();
     }
 
     /**
      * @param remove {boolean} - whether this object should be removed from its parent when the close-animation finished
      */
     close(remove = true) {
+        this.cancelDismiss?.();
+        this.animation?.cancel();
         let startOpacity = parseFloat(this.element.style.opacity);
 
-        animate(progress => {
+        this.animation = animate(progress => {
             this.element.style.opacity = (startOpacity - progress * startOpacity).toString();
         }, 300, completed => {
             if (remove && completed && this.parent) {

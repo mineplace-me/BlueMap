@@ -29,19 +29,69 @@ import * as BlueMap from "./js/BlueMap";
 import { BlueMapApp } from "./js/BlueMapApp";
 import { i18nModule, loadLanguageSettings } from "./i18n";
 
-// utils
-String.prototype.includesCI = function (val) {
-  return this.toLowerCase().includes(val.toLowerCase());
+// A page has one map and one global bridge. Each load owns its own cleanup
+// callback so a late unmount cannot dispose a newer map.
+let activeDispose;
+
+function dispose() {
+  activeDispose?.();
 }
 
-// bluemap app
-async function load(el) {
-  try {
-    const bluemap = new BlueMapApp(document.getElementById("map-container"));
-    window.bluemap = bluemap;
-    window.BlueMap = BlueMap;
+async function load(el, { signal } = {}) {
+  if (signal?.aborted) return;
+  dispose();
 
-    window.BlueMapBridge = {
+  const container = document.getElementById("map-container");
+  const previousLanguage = document.documentElement.getAttribute("lang");
+  const lifetime = new AbortController();
+  const restoreGlobals = [];
+  let bluemap, vue, observer, ui, uiRoot, hadVueAttribute;
+
+  function expose(key, value) {
+    const previous = Object.getOwnPropertyDescriptor(window, key);
+    window[key] = value;
+    restoreGlobals.push(() => {
+      if (window[key] !== value) return;
+      if (previous) Object.defineProperty(window, key, previous);
+      else delete window[key];
+    });
+  }
+
+  function unmount() {
+    if (lifetime.signal.aborted) return;
+    observer?.disconnect();
+    signal?.removeEventListener("abort", unmount);
+    if (activeDispose === unmount) activeDispose = undefined;
+    lifetime.abort();
+    for (const restore of restoreGlobals) restore();
+    if (document.documentElement.lang === i18nModule.global.locale.value) {
+      if (previousLanguage === null) document.documentElement.removeAttribute("lang");
+      else document.documentElement.lang = previousLanguage;
+    }
+    try {
+      if (uiRoot) {
+        vue.unmount();
+        if (!hadVueAttribute) ui.removeAttribute("data-v-app");
+      }
+    } finally {
+      bluemap?.dispose();
+    }
+  }
+
+  activeDispose = unmount;
+  signal?.addEventListener("abort", unmount, { once: true });
+  try {
+    ui = typeof el === "string" ? document.querySelector(el) : el;
+    if (!container || !ui?.isConnected) throw new Error("Missing BlueMap host elements");
+    bluemap = new BlueMapApp(container, lifetime.signal);
+    // Also handle hosts removed by a router without calling dispose().
+    observer = new MutationObserver(() => {
+      if (!bluemap.mapViewer.container.isConnected || !ui.isConnected || (uiRoot && !uiRoot.isConnected)) unmount();
+    });
+    observer.observe(document, { childList: true, subtree: true });
+    expose("bluemap", bluemap);
+    expose("BlueMap", BlueMap);
+    expose("BlueMapBridge", {
       setPerspectiveView: (transition = 250, minDistance = 5) => bluemap.setPerspectiveView?.(transition, minDistance),
       setFlatView: (transition = 250, minDistance = 5) => bluemap.setFlatView?.(transition, minDistance),
       setFreeFlight: (transition = 250, targetY) => bluemap.setFreeFlight?.(transition, targetY),
@@ -69,11 +119,12 @@ async function load(el) {
         showDebug: bluemap.appState.debug,
         sunlightStrength: bluemap.mapViewer.data.uniforms.sunlightStrength.value,
       }),
-    };
+    });
 
-    await loadLanguageSettings()
+    await loadLanguageSettings(lifetime.signal);
+    if (lifetime.signal.aborted) return;
     // init vue
-    const vue = createApp(App, {
+    vue = createApp(App, {
       i18nModule,
       render: h => h(App)
     });
@@ -83,16 +134,21 @@ async function load(el) {
     vue.use(i18nModule);
 
     // load bluemap next tick (to let the assets load first)
-    const app = vue.mount(el);
+    hadVueAttribute = ui.hasAttribute("data-v-app");
+    const app = vue.mount(ui);
+    uiRoot = app.$el;
     await app.$nextTick();
+    if (lifetime.signal.aborted) return;
     await bluemap.load();
-
-  // Signal readiness so host frontends can sync settings
-  window.dispatchEvent(new CustomEvent('bluemap:ready'));
-
+    if (lifetime.signal.aborted) return;
+    window.dispatchEvent(new CustomEvent('bluemap:ready'));
+    return unmount;
   } catch (e) {
+    if (lifetime.signal.aborted) return;
+    unmount();
     console.error("Failed to load BlueMap webapp!", e);
-    document.getElementById("map-container").innerHTML = `
+    if (!container) return;
+    container.innerHTML = `
     <div id="bm-app-err" class="w-full h-full flex items-center justify-center">
       <div>
         <img src="assets/logo.png" alt="bluemap logo">
@@ -105,7 +161,7 @@ async function load(el) {
 }
 
 // Export for different module systems
-const exports = { load };
+const exports = { load, dispose };
 
 // For CommonJS/Node.js (only if module is defined in the runtime)
 /* global module */

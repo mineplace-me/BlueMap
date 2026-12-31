@@ -55,6 +55,7 @@ export class Map {
 
 		this.loadBlocker = loadBlocker;
 		this.events = events;
+		this.fileLoader = new RevalidatingFileLoader();
 
 		this.data = reactive({
 			id: id,
@@ -115,6 +116,7 @@ export class Map {
 	 */
 	load(hiresVertexShader, hiresFragmentShader, lowresVertexShader, lowresFragmentShader, uniforms, revalidatedUrls) {
 		this.unload()
+		const request = this.loadRequest = Symbol();
 
 		let settingsPromise = this.loadSettings(revalidatedUrls);
 		let textureFilePromise = this.loadTexturesFile(revalidatedUrls);
@@ -123,6 +125,8 @@ export class Map {
 
 		return Promise.all([settingsPromise, textureFilePromise])
             .then(values => {
+                // A switch or unmount may have released this map during I/O.
+                if (this.loadRequest !== request) return;
                 let textures = values[1];
                 if (textures === null) throw new Error("Failed to parse textures.json!");
 
@@ -161,8 +165,10 @@ export class Map {
 	 * @returns {Promise<void>}
 	 */
 	loadSettings(revalidatedUrls) {
+		const request = this.loadRequest;
 		return this.loadSettingsFile(revalidatedUrls)
 			.then(worldSettings => {
+				if (request !== this.loadRequest) return;
 				this.data.name = worldSettings.name ? worldSettings.name : this.data.name;
 
 				this.data.sorting = Number.isInteger(worldSettings.sorting) ? worldSettings.sorting : this.data.sorting;
@@ -263,7 +269,7 @@ export class Map {
         return new Promise((resolve, reject) => {
             alert(this.events, `Loading settings for map '${this.data.id}'...`, "fine");
 
-            let loader = new RevalidatingFileLoader();
+            const loader = this.fileLoader;
 			loader.setRevalidatedUrls(revalidatedUrls);
             loader.setResponseType("json");
             loader.load(this.data.settingsUrl,
@@ -282,7 +288,7 @@ export class Map {
 		return new Promise((resolve, reject) => {
 			alert(this.events, `Loading textures for map '${this.data.id}'...`, "fine");
 
-			let loader = new RevalidatingFileLoader();
+			const loader = this.fileLoader;
 			loader.setRevalidatedUrls(revalidatedUrls);
 			loader.setResponseType("json");
 			loader.load(this.data.texturesUrl,
@@ -401,12 +407,18 @@ export class Map {
 	}
 
 	unload() {
-		if (this.hiresTileManager) this.hiresTileManager.unload();
+		this.loadRequest = null;
+		this.fileLoader.abort();
+		if (this.hiresTileManager) {
+			this.hiresTileManager.unload();
+			this.hiresTileManager.tileMap.texture.dispose();
+		}
 		this.hiresTileManager = null;
 
 		if (this.lowresTileManager) {
 			for (let i = 0; i < this.lowresTileManager.length; i++) {
 				this.lowresTileManager[i].unload();
+				this.lowresTileManager[i].tileMap.texture.dispose();
 			}
 			this.lowresTileManager = null;
 		}

@@ -13,8 +13,8 @@ export const i18nModule = createI18n({
 
 export const i18n = i18nModule.global;
 
-export async function setLanguage(lang) {
-	loadLanguage(lang);
+export async function setLanguage(lang, signal) {
+	loadLanguage(lang, signal);
 
 	i18n.locale.value = lang;
 
@@ -23,19 +23,21 @@ export async function setLanguage(lang) {
 	return nextTick();
 }
 
-async function loadLanguage(lang) {
+async function loadLanguage(lang, signal) {
+	if (signal?.aborted) return;
 	try {
 		if (!i18n.availableLocales.includes(lang)) {
-			let messages = await fetchHocon(`./lang/${lang}.conf`);
-			i18n.setLocaleMessage(lang, messages);
+			let messages = await fetchHocon(`./lang/${lang}.conf`, signal);
+			if (!signal?.aborted) i18n.setLocaleMessage(lang, messages);
 		}
 	} catch (e) {
-		console.error(`Failed to load language '${lang}'!`, e);
+		if (!signal?.aborted) console.error(`Failed to load language '${lang}'!`, e);
 	}
 }
 
-export async function loadLanguageSettings() {
-	let settings = await fetchHocon(`./lang/settings.conf`);
+export async function loadLanguageSettings(signal) {
+	let settings = await fetchHocon(`./lang/settings.conf`, signal);
+	if (signal?.aborted) return;
 	let selectedLanguage = null;
 
 	if (settings.useBrowserLanguage) {
@@ -55,10 +57,11 @@ export async function loadLanguageSettings() {
 		selectedLanguage = settings.default;
 	}
 
-	await loadLanguage('en');
-	await loadLanguage(settings.default);
+	await loadLanguage('en', signal);
+	await loadLanguage(settings.default, signal);
+	if (signal?.aborted) return;
 	i18nModule.global.fallbackLocale = [settings.default, 'en'];
 
 	i18n.languages = settings.languages;
-	await setLanguage(selectedLanguage);
+	await setLanguage(selectedLanguage, signal);
 }

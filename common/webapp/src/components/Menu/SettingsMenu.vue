@@ -124,7 +124,7 @@ name: "SettingsMenu",
       return f === 0 ? this.$t("renderDistance.off") : f.toFixed(0);
     },
     async changeLanguage(lang) {
-        await setLanguage(lang);
+        await setLanguage(lang, this.$bluemap.signal);
         this.$bluemap.updatePageAddress()
         this.$bluemap.saveUserSettings();
     }

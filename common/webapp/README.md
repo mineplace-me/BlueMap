@@ -1,6 +1,6 @@
 # bluemap
 
-This template should help get you started developing with Vue 3 in Vite.
+This directory builds the BlueMap browser library with Vite 6, Vue 3 and Sass.
 
 ## Recommended IDE Setup
 
@@ -10,22 +10,52 @@ This template should help get you started developing with Vue 3 in Vite.
 
 See [Vite Configuration Reference](https://vitejs.dev/config/).
 
-## Project Setup
+## Build
+
+Run these commands from `common/webapp`. The Gradle webapp task also uses `npm ci`.
 
 ```sh
-npm install
+npm ci --ignore-scripts
+npm run build
 ```
+
+With Bun, use `bun install --frozen-lockfile --ignore-scripts` and `bun run build`. Keep both lockfiles in sync when changing dependencies. Build before packing the library so the archive contains `dist/`.
+
+## Browser imports
+
+The host page needs a `#map-container` element for the map and a separate mount point for the controls, such as `#map-ui`. Provide the BlueMap settings, languages and map data at runtime. The host theme supplies colors through CSS variables such as `--theme-bg` and `--theme-fg`.
+
+With a bundler, import the stylesheet and the default ES module export.
+
+```js
+import 'bluemap/dist/bluemap.css'
+import bluemap from 'bluemap/dist/bluemap.mjs'
+
+await bluemap.load('#map-ui')
+```
+
+The package root points to `dist/bluemap.umd.js`. For plain HTML, load `dist/bluemap.css` and that script, then call `window.Bluemap.load('#map-ui')`. Both formats expose the same API as `window.BlueMapModule`. Importing the library alone leaves the map unmounted.
+
+### Mounting and cleanup
+
+The library manages one map at a time. A new `load()` replaces the previous map, even during startup. Removing either host also stops the map. For immediate cleanup, call `bluemap.dispose()` or use the function returned by a successful load.
+
+```js
+const unmount = await bluemap.load('#map-ui')
+// When this view closes, release only its own map.
+unmount?.()
+```
+
+Both cleanup methods are safe to repeat. The returned function leaves a newer map alone. To stop an in-progress load, pass `{ signal: controller.signal }` as the second argument to `load()` and call `controller.abort()` when the view closes. A canceled load resolves without a cleanup function and emits no `bluemap:ready` event.
+
+### Browser regression test
+
+After building from source, open `tests/lifecycle.html` in a WebGL 2 browser. It uses a synthetic world to check geometry loading, marker updates, keyboard handling, host removal, replacement, repeated disposal and cancellation.
 
 ### Compile and Hot-Reload for Development
 
 ```sh
 npm run dev
-```
-
-### Compile and Minify for Production
-
-```sh
-npm run build
 ```
 
 ### Lint with [ESLint](https://eslint.org/)

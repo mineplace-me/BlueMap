@@ -187,21 +187,26 @@ export const animate = function (animationFrame, durationMs = 1000, postAnimatio
             let deltaTime = time - this.lastFrame;
 
             animationFrame(progress, deltaTime);
-
-            if (progress < 1) window.requestAnimationFrame(time => this.frame(time));
-            else if (postAnimation) postAnimation(true);
+            if (this.cancelled) return;
+            if (progress < 1) this.frameId = window.requestAnimationFrame(time => this.frame(time));
+            else {
+                this.finished = true;
+                if (postAnimation) postAnimation(true);
+            }
 
             this.lastFrame = time;
         },
 
         cancel: function () {
+            if (this.cancelled || this.finished) return;
             this.cancelled = true;
+            if (this.frameId !== undefined) window.cancelAnimationFrame(this.frameId);
             if (postAnimation) postAnimation(false);
         }
     };
 
     if (durationMs !== 0) {
-        window.requestAnimationFrame(time => animation.frame(time));
+        animation.frameId = window.requestAnimationFrame(time => animation.frame(time));
     } else {
         animation.frame(0);
     }
@@ -280,12 +285,12 @@ export const elementOffset = element => {
 export const deepEquals = (object1, object2) => {
     if (Object.is(object1, object2)) return true;
 
-    let type = typeof object1;
-    if (type !== typeof object2) return false;
+    if (object1 === null || object2 === null) return false;
+    if (typeof object1 !== 'object' || typeof object2 !== 'object') return false;
 
-    if (type === 'number' || type === 'boolean' || type === 'string') return false;
-
-    if (Array.isArray(object1)){
+    const array = Array.isArray(object1);
+    if (array !== Array.isArray(object2)) return false;
+    if (array) {
         let len = object1.length;
         if (len !== object2.length) return false;
         for (let i = 0; i < len; i++) {
@@ -295,8 +300,10 @@ export const deepEquals = (object1, object2) => {
         return true;
     }
 
-    for (let property in object1) {
-        if (!object1.hasOwnProperty(property)) continue;
+    const keys = Object.keys(object1);
+    if (keys.length !== Object.keys(object2).length) return false;
+    for (const property of keys) {
+        if (!Object.prototype.hasOwnProperty.call(object2, property)) return false;
         if (!deepEquals(object1[property], object2[property])) return false;
     }
 
@@ -402,4 +409,21 @@ const pixelContext = pixel.getContext('2d', {
 export const getPixel = (img, x, y) => {
     pixelContext.drawImage(img, Math.floor(x), Math.floor(y), 1, 1, 0, 0, 1, 1);
     return pixelContext.getImageData(0, 0, 1, 1).data;
+}
+
+/** Delay listening so the interaction that opened the label cannot close it.
+ * Return a cleanup function that also works before the delay has elapsed. */
+export function dismissOnOutsideInteraction(element, dismiss, delay = 0) {
+    const types = "mousedown touchstart keydown mousewheel";
+    const handler = event => {
+        if (event.composedPath().includes(element)) return;
+        cancel();
+        dismiss();
+    };
+    const timer = setTimeout(() => addEventListeners(window, types, handler, { passive: true }), delay);
+    function cancel() {
+        clearTimeout(timer);
+        removeEventListeners(window, types, handler);
+    }
+    return cancel;
 }

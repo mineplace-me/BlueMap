@@ -1,0 +1,111 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BlueMap lifecycle test</title>
+<link rel="stylesheet" href="../dist/bluemap.css">
+<style>
+  #map-container { width: 480px; height: 300px; }
+  #status { position: fixed; bottom: 1em; background: white; color: black; }
+</style>
+<div id="map-container"></div>
+<div id="map-ui"></div>
+<pre id="status">Testing…</pre>
+<script src="../dist/bluemap.umd.js"></script>
+<script type="module">
+  const status = document.querySelector("#status");
+  const check = (value, message) => { if (!value) throw new Error(message); };
+  const tick = () => new Promise(resolve => requestAnimationFrame(resolve));
+  const data = {
+    "lang/settings.conf": { default: "en", languages: [{ locale: "en", name: "English" }] },
+    "lang/en.conf": {},
+    "settings.json": {
+      maps: ["world"], hiresSliderMin: 0, lowresSliderMin: 0,
+      hiresSliderDefault: 0, lowresSliderDefault: 0
+    },
+    "maps/world/settings.json": { lowres: { lodCount: 1 }, flatView: true, perspectiveView: true },
+    "maps/world/textures.json": [],
+    "maps/world/live/players.json": { players: [] },
+    "maps/world/live/markers.json": {}
+  };
+  function triangle() {
+    // PRBM v1, one three-component float attribute and three vertices.
+    const bytes = new Uint8Array(60);
+    bytes.set([1, 1, 3]);
+    bytes.set(new TextEncoder().encode("position"), 8);
+    bytes[17] = 0x21;
+    const data = new DataView(bytes.buffer);
+    data.setFloat32(32, 1, true); // second vertex X
+    data.setFloat32(48, 1, true); // third vertex Y
+    data.setInt32(56, -1, true); // end of groups
+    return bytes;
+  }
+
+  function checkMarkerUpdates() {
+    const markers = new window.BlueMap.MarkerSet("test");
+    const update = start => markers.updateMarkersFromData({
+      path: { type: "line", position: {}, line: [start, { x: 5, z: 5 }] }
+    });
+    update({ x: 1, y: 7, z: 3 });
+    const marker = markers.markers.get("path");
+    const height = () => marker.line.geometry.getAttribute("instanceStart").getY(0);
+    check(height() === 7, "Expected an elevated start point");
+    update({ x: 1, z: 3 });
+    check(height() === 0, "Omitted coordinates should return to zero");
+    const point = { x: 1, y: 8, z: 3, hasOwnProperty: "metadata" };
+    update(point);
+    update({ ...point, y: 9 });
+    check(markers.markers.get("path") === marker && height() === 9, "Marker update lost the line");
+    markers.clear();
+  }
+
+  const base = new URL("./", location.href).href;
+  window.fetch = async request => {
+    const path = new URL(request.url ?? request, location.href).href.slice(base.length);
+    if (path === "triangle.prbm") return new Response(triangle());
+    check(Object.hasOwn(data, path), "Unexpected request " + path);
+    return new Response(JSON.stringify(data[path]));
+  };
+  const arrow = () => window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowDown", cancelable: true }));
+  let ready = 0;
+  window.addEventListener("bluemap:ready", () => ++ready);
+
+  try {
+    const map = window.Bluemap;
+    const first = await map.load("#map-ui");
+    const viewer = window.bluemap.mapViewer;
+    checkMarkerUpdates();
+    const loader = viewer.map.hiresTileManager.tileLoader.bufferGeometryLoader;
+    const geometry = await new Promise((resolve, reject) => loader.load("triangle.prbm", resolve, undefined, reject));
+    check(geometry.getAttribute("position").count === 3, "Expected three vertices");
+    geometry.dispose();
+    check(ready === 1 && !arrow(), "Mounted viewer should handle ArrowDown");
+    const ui = document.querySelector("#map-ui");
+    ui.remove();
+    await tick();
+    check(arrow(), "Detached viewer still consumed ArrowDown");
+    check(!viewer.renderer.domElement.isConnected, "Canvas still mounted");
+    const lastFrame = viewer.lastFrame;
+    await tick();
+    check(viewer.lastFrame === lastFrame, "Render loop continued after removal");
+
+    document.body.append(ui);
+    const second = await map.load(ui);
+    await map.load(ui);
+    first();
+    second();
+    check(ready === 3 && !arrow(), "Stale cleanup affected the replacement");
+    check(document.querySelectorAll("#map-container canvas[data-engine]").length === 1, "Duplicate renderer");
+    map.dispose();
+    map.dispose();
+    check(arrow() && !window.bluemap && !ui.hasChildNodes(), "Incomplete explicit cleanup");
+
+    const controller = new AbortController();
+    const pending = map.load(ui, { signal: controller.signal });
+    controller.abort();
+    await pending;
+    check(ready === 3 && !window.BlueMapBridge && arrow(), "Aborted load became active");
+    status.textContent = "PASS — marker updates, geometry loading, removal, replacement, repeated disposal and cancellation";
+  } catch (error) {
+    status.textContent = "FAIL — " + error.message;
+    throw error;
+  }
+</script>

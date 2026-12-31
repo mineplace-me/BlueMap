@@ -1,3 +1,4 @@
+import { env } from 'node:process'
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
@@ -11,6 +12,8 @@ export default defineConfig({
     }
   },
   define: {
+    // Replace Vue environment checks so the browser bundle needs no Node globals.
+    'process.env.NODE_ENV': JSON.stringify(env.NODE_ENV || 'production'),
     __VUE_I18N_FULL_INSTALL__: true,
     __VUE_I18N_LEGACY_API__: false,
     __INTLIFY_PROD_DEVTOOLS__: false,

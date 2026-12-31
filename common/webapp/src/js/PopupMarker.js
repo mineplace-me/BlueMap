@@ -24,7 +24,7 @@
  */
 import {Marker} from "./markers/Marker";
 import {CSS2DObject} from "./util/CSS2DRenderer";
-import {animate, htmlToElement} from "./util/Utils";
+import {addEventListeners, animate, htmlToElement, removeEventListeners} from "./util/Utils";
 import {BoxGeometry, MeshBasicMaterial, Mesh, Vector2} from "three";
 import {i18n} from "../i18n";
 
@@ -58,12 +58,13 @@ export class PopupMarker extends Marker {
 
         this.animation = null;
 
-        this.events.addEventListener('bluemapMapInteraction', evt => window.setTimeout(() => this.onMapInteraction(evt)));
+        this.events.addEventListener("bluemapMapInteraction", this.queueInteraction);
+        addEventListeners(window, "mousedown touchstart keydown mousewheel", this.removeHandler, { passive: true });
+    }
 
-        window.addEventListener("mousedown", this.removeHandler);
-        window.addEventListener("touchstart", this.removeHandler, { passive: true });
-        window.addEventListener("keydown", this.removeHandler);
-        window.addEventListener("mousewheel", this.removeHandler);
+    queueInteraction = evt => {
+        clearTimeout(this.pendingInteraction);
+        this.pendingInteraction = setTimeout(() => this.onMapInteraction(evt));
     }
 
     onClick(event) {
@@ -75,10 +76,10 @@ export class PopupMarker extends Marker {
             navigator.clipboard.writeText(text)
                 .catch(e => console.error(e));
         } else {
-            function listener(e) {
+            const listener = e => {
                 e.clipboardData.setData("text/plain", text);
                 e.preventDefault();
-            }
+            };
             document.addEventListener("copy", listener);
             document.execCommand("copy");
             document.removeEventListener("copy", listener);
@@ -255,7 +256,7 @@ export class PopupMarker extends Marker {
     }
 
     removeHandler = evt => {
-        if (evt.composedPath().includes(this.element)) return;
+        if (!this.visible || evt.composedPath().includes(this.element)) return;
         this.close();
     }
 
@@ -281,8 +282,13 @@ export class PopupMarker extends Marker {
 
     dispose() {
         super.dispose();
-
-        if (this.element.parentNode) this.element.parentNode.removeChild(this.element);
+        clearTimeout(this.pendingInteraction);
+        this.events.removeEventListener("bluemapMapInteraction", this.queueInteraction);
+        removeEventListeners(window, "mousedown touchstart keydown mousewheel", this.removeHandler);
+        this.animation?.cancel();
+        this.cube.geometry.dispose();
+        this.cube.material.dispose();
+        this.elementObject.element.remove();
     }
 
 }

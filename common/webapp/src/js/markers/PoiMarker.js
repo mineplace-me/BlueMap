@@ -23,6 +23,7 @@
  * THE SOFTWARE.
  */
 import {HtmlMarker} from "./HtmlMarker";
+import {dismissOnOutsideInteraction} from "../util/Utils";
 
 export class PoiMarker extends HtmlMarker {
 
@@ -50,25 +51,16 @@ export class PoiMarker extends HtmlMarker {
         if (this.highlight || !this.data.label) return true;
         this.highlight = true;
 
-        let eventHandler = evt => {
-            if (evt.composedPath().includes(this.element)) return;
-
+        this.cancelHighlight = dismissOnOutsideInteraction(this.element, () => {
             this.highlight = false;
-
-            window.removeEventListener("mousedown", eventHandler);
-            window.removeEventListener("touchstart", eventHandler);
-            window.removeEventListener("keydown", eventHandler);
-            window.removeEventListener("mousewheel", eventHandler);
-        };
-
-        setTimeout(function () {
-            window.addEventListener("mousedown", eventHandler);
-            window.addEventListener("touchstart", eventHandler, { passive: true });
-            window.addEventListener("keydown", eventHandler);
-            window.addEventListener("mousewheel", eventHandler);
-        }, 0);
+        });
 
         return true;
+    }
+
+    dispose() {
+        this.cancelHighlight?.();
+        super.dispose();
     }
 
     set highlight(highlight) {

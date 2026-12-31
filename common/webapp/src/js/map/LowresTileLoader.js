@@ -62,6 +62,11 @@ export class LowresTileLoader {
         this.geometry.translate(tileSettings.tileSize.x / 2 + 1, 0, tileSettings.tileSize.x / 2 + 1);
     }
 
+    dispose() {
+        this.textureLoader.abort();
+        this.geometry.dispose();
+    }
+
     load = (tileX, tileZ, cancelCheck = () => false) => {
         let tileUrl = this.tilePath + this.lod + "/" + pathFromCoords(tileX, tileZ) + '.png';
 

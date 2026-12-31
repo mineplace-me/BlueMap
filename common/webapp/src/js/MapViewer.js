@@ -50,6 +50,7 @@ export class MapViewer {
 
 		this.rootElement = element;
 		this.events = events;
+		this.disposed = false;
 
 		this.data = reactive({
 			map: null,
@@ -132,7 +133,30 @@ export class MapViewer {
 		window.addEventListener("resize", this.handleContainerResize);
 
 		// start render-loop
-		requestAnimationFrame(this.renderLoop);
+		this.frame = requestAnimationFrame(this.renderLoop);
+	}
+
+	dispose() {
+		if (this.disposed) return;
+		this.disposed = true;
+		cancelAnimationFrame(this.frame);
+		clearTimeout(this.areaUpdate);
+		this.events.removeEventListener("bluemapCameraMoved", this.redraw);
+		this.events.removeEventListener("bluemapTileLoaded", this.redraw);
+		window.removeEventListener("resize", this.handleContainerResize);
+		this.controlsManager.controls = null;
+		this.map?.unload();
+		this.map = null;
+		this.data.mapState = "unloaded";
+		this.data.uniforms.hiresTileMap.value.map = null;
+		this.markers.clear();
+		this.skyboxScene.traverse(object => {
+			object.geometry?.dispose();
+			object.material?.dispose();
+		});
+		this.renderer.dispose();
+		this.renderer.forceContextLoss();
+		this.container.remove();
 	}
 
 	/**
@@ -142,6 +166,7 @@ export class MapViewer {
 		this.rootElement.innerHTML = "";
 
 		let outerDiv = htmlToElement(`<div style="position: relative; width: 100%; height: 100%; overflow: hidden;"></div>`);
+		this.container = outerDiv;
 		this.rootElement.appendChild(outerDiv);
 
 		// 3d-canvas
@@ -287,7 +312,8 @@ export class MapViewer {
 	 * @param now {number} the current time in milliseconds
 	 */
 	renderLoop = (now) => {
-		requestAnimationFrame(this.renderLoop);
+		if (this.disposed) return;
+		this.frame = requestAnimationFrame(this.renderLoop);
 
 		// calculate delta time
 		if (this.lastFrame <= 0) this.lastFrame = now;
@@ -300,6 +326,7 @@ export class MapViewer {
 		if (this.map != null) {
 			this.controlsManager.update(delta, this.map);
 		}
+		if (this.disposed) return;
 
 		// render
 		if (delta >= 50 || Date.now() - this.lastRedrawChange < 1000) {
@@ -322,6 +349,7 @@ export class MapViewer {
 		});
 
 		// render
+		if (this.disposed) return;
 		this.renderer.clear();
 
 		// prepare skybox camera
@@ -404,14 +432,18 @@ export class MapViewer {
 	 * @returns Promise<void>
 	 */
 	switchMap(map = null) {
+		if (this.disposed) return Promise.resolve();
+		clearTimeout(this.areaUpdate);
+		const request = this.mapRequest = Symbol();
 		if (this.map && this.map.isMap) this.map.unload();
-		this.data.mapState = "loading";
+		this.data.mapState = map ? "loading" : "unloaded";
 
 		this.map = map;
 
 		if (this.map && this.map.isMap) {
 			return map.load(HIRES_VERTEX_SHADER, HIRES_FRAGMENT_SHADER, LOWRES_VERTEX_SHADER, LOWRES_FRAGMENT_SHADER, this.data.uniforms, this.revalidatedUrls)
 				.then(() => {
+					if (this.disposed || this.mapRequest !== request) return;
 					for (let texture of this.map.loadedTextures){
 						this.renderer.initTexture(texture);
 					}
@@ -425,7 +457,7 @@ export class MapViewer {
 					this.data.uniforms.hiresTileMap.value.scale.set(map.data.hires.tileSize.x, map.data.hires.tileSize.z);
 					this.data.uniforms.hiresTileMap.value.translate.set(map.data.hires.translate.x, map.data.hires.translate.z);
 
-					setTimeout(this.updateLoadedMapArea);
+					this.areaUpdate = setTimeout(this.updateLoadedMapArea);
 
 					this.data.mapState = "loaded";
 
@@ -434,6 +466,8 @@ export class MapViewer {
 					});
 				})
 				.catch(error => {
+					if (this.disposed || this.mapRequest !== request) return;
+					map.unload();
 					this.data.mapState = "errored";
 					this.map = null;
 					throw error;
@@ -535,7 +569,7 @@ export class MapViewer {
 	 */
 	set map(value) {
 		this._map = value;
-		if (value) this.data.map = value.data;
+		this.data.map = value?.data ?? null;
 	}
 
 }

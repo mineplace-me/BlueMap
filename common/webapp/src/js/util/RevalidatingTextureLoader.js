@@ -24,6 +24,7 @@ export class RevalidatingTextureLoader extends Loader {
     #revalidatedUrls;
     #revalidatingFileLoader = new RevalidatingFileLoader(this.manager);
     #imageLoader = new ImageLoader(this.manager);
+    #pendingImages = new Set();
 
     /**
      * @param {Set<string> | undefined} revalidatedUrls - If set to a Set, this
@@ -34,6 +35,16 @@ export class RevalidatingTextureLoader extends Loader {
         this.#revalidatedUrls = revalidatedUrls;
         this.#revalidatingFileLoader.setRevalidatedUrls(revalidatedUrls);
         return this;
+    }
+
+    abort() {
+        this.#revalidatingFileLoader.abort();
+        // ImageLoader uses <img> rather than fetch. Setting an empty source
+        // cancels the request and lets the loader finish its error callback.
+        for (const image of this.#pendingImages) {
+            if (!image.complete) image.src = "";
+        }
+        this.#pendingImages.clear();
     }
 
     /**
@@ -67,6 +78,7 @@ export class RevalidatingTextureLoader extends Loader {
 
                     const imageBitmap = await createImageBitmap(blob, {colorSpaceConversion: 'none'});
                     texture.image = imageBitmap;
+                    texture.addEventListener('dispose', () => imageBitmap.close());
                     texture.needsUpdate = true;
                     return texture;
                 })
@@ -76,13 +88,16 @@ export class RevalidatingTextureLoader extends Loader {
             loader.setCrossOrigin(this.crossOrigin);
             loader.setPath(this.path);
 
-            loader.loadAsync(url, onProgress)
-                .then(image => {
-                    texture.image = image;
-                    texture.needsUpdate = true;
-                    return texture;
-                })
-                .then(onLoad, onError);
+            const image = loader.load(url, loaded => {
+                this.#pendingImages.delete(loaded);
+                texture.image = loaded;
+                texture.needsUpdate = true;
+                onLoad?.(texture);
+            }, onProgress, error => {
+                this.#pendingImages.delete(image);
+                onError?.(error);
+            });
+            this.#pendingImages.add(image);
         }
 
         return texture;

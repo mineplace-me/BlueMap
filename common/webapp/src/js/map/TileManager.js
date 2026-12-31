@@ -106,6 +106,8 @@ export class TileManager {
 
     unload() {
         this.unloaded = true;
+        clearTimeout(this.loadTimeout);
+        this.tileLoader.dispose();
         this.removeAllTiles();
     }
 
@@ -194,6 +196,7 @@ export class TileManager {
         this.tiles.set(tileHash, tile);
         tile.load(this.tileLoader)
             .then(() => {
+                if (this.unloaded) return;
                 dispatchEvent(this.events, "bluemapTileLoaded", {
                     tileManager: this,
                     tile: tile

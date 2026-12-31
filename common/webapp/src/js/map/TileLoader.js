@@ -58,6 +58,10 @@ export class TileLoader {
         this.bufferGeometryLoader = new PRBMLoader();
     }
 
+    dispose() {
+        this.fileLoader.abort();
+    }
+
     load = (tileX, tileZ, cancelCheck = () => false) => {
         let tileUrl = this.tilePath + pathFromCoords(tileX, tileZ) + '.prbm';
 

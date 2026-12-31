@@ -25,14 +25,12 @@
 import MarkerItem from "./MarkerItem.vue";
 import TextInput from "./TextInput.vue";
 import MarkerSet from "./MarkerSet.vue";
-import Group from "./Group.vue";
-import SimpleButton from "./SimpleButton.vue";
 import {MainMenu} from "../../js/MainMenu";
 import ChoiceBox from "./ChoiceBox.vue";
 
 export default {
   name: "MarkerSetMenu",
-  components: {ChoiceBox, SimpleButton, MarkerSet, TextInput, MarkerItem, Group},
+  components: {ChoiceBox, MarkerSet, TextInput, MarkerItem},
   props: {
     menu: MainMenu
   },
@@ -50,12 +48,12 @@ export default {
       return this.menu.currentPage().markerSet;
     },
     filteredMarkers() {
+      const search = this.filter.search.toLowerCase();
+      const matches = value => value?.toLowerCase().includes(search);
       return this.thisMarkerSet.markers.filter(marker => {
         if (!marker.listed) return false;
-        if (!this.filter.search) return true;
-        if (marker.id.includesCI(this.filter.search)) return true;
-        if (marker.label && marker.label.includesCI(this.filter.search)) return true;
-        return marker.type === "player" && (marker.name.includesCI(this.filter.search) || marker.playerUuid.includesCI(this.filter.search));
+        if (!search || matches(marker.id) || matches(marker.label)) return true;
+        return marker.type === "player" && (matches(marker.name) || matches(marker.playerUuid));
       }).sort((a, b) => {
         if (this.filter.order === "label") {
           let la = (a.type === "player" ? a.name : a.label).toLowerCase();

@@ -44,8 +44,13 @@ export class BlueMapApp {
     /**
      * @param rootElement {Element}
      */
-    constructor(rootElement) {
+    constructor(rootElement, signal) {
         this.events = rootElement;
+        this.signal = signal;
+        this.disposed = false;
+        this.fileLoader = new RevalidatingFileLoader();
+        this.pageAssets = [];
+        this.originalThemes = null;
 
         this.mapViewer = new MapViewer(rootElement, this.events);
 
@@ -109,7 +114,7 @@ export class BlueMapApp {
 
         // init
         this.updateControlsSettings();
-        this.initGeneralEvents();
+        document.addEventListener("fullscreenchange", this.fullscreenChanged);
 
         // popup on click
         this.popupMarkerSet = new MarkerSet("bm-popup-set");
@@ -124,11 +129,41 @@ export class BlueMapApp {
         this.viewAnimation = null;
     }
 
+    dispose() {
+        if (this.disposed) return;
+        this.disposed = true;
+        this.fileLoader.abort();
+        clearTimeout(this.updateLoop);
+        clearTimeout(this.hashUpdateTimeout);
+        window.removeEventListener("hashchange", this.loadPageAddress);
+        document.removeEventListener("fullscreenchange", this.fullscreenChanged);
+        this.events.removeEventListener("bluemapCameraMoved", this.cameraMoved);
+        this.events.removeEventListener("bluemapMapInteraction", this.mapInteraction);
+        this.viewAnimation?.cancel();
+        this.playerMarkerManager?.dispose();
+        this.markerFileManager?.dispose();
+        const current = this.mapViewer.map;
+        this.mapViewer.dispose();
+        this.mapControls.hammer.destroy();
+        this.freeFlightControls.hammer.destroy();
+        for (const map of this.maps) if (map !== current) map.dispose();
+        this.maps = [];
+        this.mapsMap.clear();
+        this.appState.maps.length = 0;
+        for (const asset of this.pageAssets) asset.remove();
+        this.pageAssets.length = 0;
+        if (this.originalThemes) {
+            this.setTheme(null);
+            this.mapViewer.rootElement.classList.add(...this.originalThemes);
+        }
+    }
+
 
     /**
      * @returns {Promise<void|never>}
      */
     async load() {
+        if (this.disposed) return;
         let oldMaps = this.maps;
         this.maps = [];
         this.appState.maps.splice(0, this.appState.maps.length);
@@ -136,6 +171,7 @@ export class BlueMapApp {
 
         // load settings
         await this.getSettings();
+        if (this.disposed) return;
         this.mapControls.minDistance = this.settings.minZoomDistance;
         this.mapControls.maxDistance = this.settings.maxZoomDistance;
 
@@ -145,18 +181,24 @@ export class BlueMapApp {
             styleElement.rel = "stylesheet";
             styleElement.href = styleUrl;
             alert(this.events, "Loading style: " + styleUrl, "fine");
+            if (this.disposed) return;
             document.head.appendChild(styleElement);
+            this.pageAssets.push(styleElement);
         }
 
         // unload loaded maps
         await this.mapViewer.switchMap(null);
         oldMaps.forEach(map => map.dispose());
+        if (this.disposed) return;
 
         // load user settings
         await this.loadUserSettings();
+        if (this.disposed) return;
 
         // load maps
-        this.maps = await this.loadMaps();
+        // Track maps immediately so disposal also cancels their initial settings requests.
+        await this.loadMaps(this.maps);
+        if (this.disposed) return;
         for (let map of this.maps) {
             this.mapsMap.set(map.data.id, map);
             this.appState.maps.push(map.data);
@@ -165,13 +207,16 @@ export class BlueMapApp {
         // switch to map
         try {
             if (!await this.loadPageAddress()) {
+                if (this.disposed) return;
                 if (this.maps.length > 0) await this.switchMap(this.maps[0].data.id);
+                if (this.disposed) return;
                 this.resetCamera();
             }
         } catch (e) {
-            console.error("Failed to load map!", e);
+            if (!this.disposed) console.error("Failed to load map!", e);
         }
 
+        if (this.disposed) return;
         // map position address
         window.addEventListener("hashchange", this.loadPageAddress);
         this.events.addEventListener("bluemapCameraMoved", this.cameraMoved);
@@ -189,13 +234,21 @@ export class BlueMapApp {
             let scriptElement = document.createElement("script");
             scriptElement.src = scriptUrl;
             alert(this.events, "Loading script: " + scriptUrl, "fine");
+            if (this.disposed) return;
             document.body.appendChild(scriptElement);
+            this.pageAssets.push(scriptElement);
         }
     }
 
     update = async () => {
-        await this.followPlayerMarkerWorld();
-        this.updateLoop = setTimeout(this.update, 1000);
+        if (this.disposed) return;
+        try {
+            await this.followPlayerMarkerWorld();
+        } catch (error) {
+            if (!this.disposed) alert(this.events, error, "warning");
+        } finally {
+            if (!this.disposed) this.updateLoop = setTimeout(this.update, 1000);
+        }
     }
 
     async followPlayerMarkerWorld() {
@@ -206,9 +259,11 @@ export class BlueMapApp {
             if (player.foreign){
 
                 let matchingMap = await this.findPlayerMap(player.playerUuid)
+                if (this.disposed) return;
                 if (matchingMap) {
                     this.mainMenu.closeAll();
                     await this.switchMap(matchingMap.data.id, false);
+                    if (this.disposed || this.mapViewer.map !== matchingMap) return;
                     let playerMarker = this.playerMarkerManager.getPlayerMarker(player.playerUuid);
                     if (playerMarker && this.mapViewer.controlsManager.controls.followPlayerMarker)
                         this.mapViewer.controlsManager.controls.followPlayerMarker(playerMarker);
@@ -228,6 +283,7 @@ export class BlueMapApp {
         if (this.maps.length < 20) {
             for (let map of this.maps) {
                 let playerData = await this.loadPlayerData(map);
+                if (this.disposed) return null;
                 if (!Array.isArray(playerData.players)) continue;
                 for (let p of playerData.players) {
                     if (p.uuid === playerUuid && !p.foreign) {
@@ -249,13 +305,16 @@ export class BlueMapApp {
      * @returns {Promise<void>}
      */
     async switchMap(mapId, resetCamera = true) {
+        if (this.disposed) return;
         let map = this.mapsMap.get(mapId);
         if (!map) return Promise.reject(`There is no map with the id "${mapId}" loaded!`);
+        const request = this.mapRequest = Symbol();
 
         if (this.playerMarkerManager) this.playerMarkerManager.dispose();
         if (this.markerFileManager) this.markerFileManager.dispose();
 
         await this.mapViewer.switchMap(map)
+        if (this.disposed || this.mapRequest !== request || this.mapViewer.map !== map) return;
 
         if (resetCamera || !this.mapViewer.map.hasView(this.appState.controls.state))
             this.resetCamera();
@@ -301,9 +360,8 @@ export class BlueMapApp {
     /**
      * @returns Promise<BlueMapMap[]>
      */
-    async loadMaps() {
+    async loadMaps(maps = []) {
         let settings = this.settings;
-        let maps = [];
 
         // create maps
         if (settings.maps !== undefined){
@@ -313,7 +371,7 @@ export class BlueMapApp {
 
                 return map.loadSettings(this.mapViewer.revalidatedUrls)
                     .catch(error => {
-                        alert(this.events, `Failed to load settings for map '${map.data.id}':` + error, "warning");
+                        if (!this.disposed) alert(this.events, `Failed to load settings for map '${map.data.id}':` + error, "warning");
                     });
             })
 
@@ -333,6 +391,7 @@ export class BlueMapApp {
     async getSettings() {
         if (!this.settings){
             let loaded = await this.loadSettings();
+            if (this.disposed) return;
             this.settings = {
                 version: "?",
                 useCookies: false,
@@ -367,7 +426,7 @@ export class BlueMapApp {
      */
     loadSettings() {
         return new Promise((resolve, reject) => {
-            let loader = new RevalidatingFileLoader();
+            const loader = this.fileLoader;
             loader.setRevalidatedUrls(new Set()); // force no-cache requests
             loader.setResponseType("json");
             loader.load("settings.json",
@@ -384,7 +443,7 @@ export class BlueMapApp {
      */
     loadPlayerData(map) {
         return new Promise((resolve, reject) => {
-            let loader = new RevalidatingFileLoader();
+            const loader = this.fileLoader;
             loader.setRevalidatedUrls(new Set()); // force no-cache requests
             loader.setResponseType("json");
             loader.load(map.data.liveDataRoot + "/live/players.json",
@@ -405,20 +464,20 @@ export class BlueMapApp {
         const map = this.mapViewer.map;
         if (!map) return;
 
-        this.playerMarkerManager = new PlayerMarkerManager(
+        const manager = new PlayerMarkerManager(
             this.mapViewer.markers,
             map.data.liveDataRoot + "/live/players.json",
             map.data.mapDataRoot + "/assets/playerheads/",
             this.events
         );
-        this.playerMarkerManager.setAutoUpdateInterval(0);
-        return this.playerMarkerManager.update()
+        this.playerMarkerManager = manager;
+        return manager.update()
             .then(() => {
-                this.playerMarkerManager.setAutoUpdateInterval(1000);
+                manager.setAutoUpdateInterval(1000);
             })
             .catch(e => {
                 alert(this.events, e, "warning");
-                this.playerMarkerManager.dispose();
+                manager.dispose();
             });
     }
 
@@ -429,14 +488,15 @@ export class BlueMapApp {
         const map = this.mapViewer.map;
         if (!map) return;
 
-        this.markerFileManager = new NormalMarkerManager(this.mapViewer.markers, map.data.liveDataRoot + "/live/markers.json", this.events);
-        return this.markerFileManager.update()
+        const manager = new NormalMarkerManager(this.mapViewer.markers, map.data.liveDataRoot + "/live/markers.json", this.events);
+        this.markerFileManager = manager;
+        return manager.update()
             .then(() => {
-                this.markerFileManager.setAutoUpdateInterval(1000 * 10);
+                manager.setAutoUpdateInterval(1000 * 10);
             })
             .catch(e => {
                 alert(this.events, e, "warning");
-                this.markerFileManager.dispose();
+                manager.dispose();
             });
     }
 
@@ -449,13 +509,8 @@ export class BlueMapApp {
         this.freeFlightControls.mouseAngle.speedRight = -2 * this.appState.controls.mouseSensitivity * mouseInvert;
     }
 
-    initGeneralEvents() {
-        //close menu on fullscreen
-        document.addEventListener("fullscreenchange", evt => {
-            if (document.fullscreenElement) {
-                this.mainMenu.closeAll();
-            }
-        });
+    fullscreenChanged = () => {
+        if (document.fullscreenElement) this.mainMenu.closeAll();
     }
 
     setPerspectiveView(transition = 0, minDistance = 5) {
@@ -581,6 +636,8 @@ export class BlueMapApp {
     }
 
     setTheme(theme) {
+        this.originalThemes ??= [...this.mapViewer.rootElement.classList].filter(name =>
+            ["theme-dark", "theme-light", "theme-contrast"].includes(name));
         this.appState.theme = theme;
 
         if (theme === "light") {
@@ -610,6 +667,7 @@ export class BlueMapApp {
     }
 
     async updateMap() {
+        if (this.disposed) return;
         try {
             this.mapViewer.clearTileCache();
             if (this.mapViewer.map) {
@@ -657,7 +715,8 @@ export class BlueMapApp {
         this.updateControlsSettings();
         this.setTheme(this.loadUserSetting("theme", this.appState.theme));
         this.setScreenshotClipboard(this.loadUserSetting("screenshotClipboard", this.appState.screenshot.clipboard));
-        await setLanguage(this.loadUserSetting("lang", i18n.locale.value));
+        await setLanguage(this.loadUserSetting("lang", i18n.locale.value), this.signal);
+        if (this.disposed) return;
         this.setChunkBorders(this.loadUserSetting("chunkBorders", this.mapViewer.data.uniforms.chunkBorders.value))
         this.setDebug(this.loadUserSetting("debug", this.appState.debug));
 
@@ -665,7 +724,7 @@ export class BlueMapApp {
     }
 
     saveUserSettings() {
-        if (!this.settings.useCookies) return;
+        if (this.disposed || !this.settings.useCookies) return;
 
         this.saveUserSetting("resetSettings", false);
 
@@ -706,14 +765,14 @@ export class BlueMapApp {
     }
 
     loadBlocker = async () => {
-        if (!this.appState.controls.pauseTileLoading) return;
+        if (this.disposed || !this.appState.controls.pauseTileLoading) return;
 
         let timeToWait;
         do {
             let timeSinceLastMove = Date.now() - this.lastCameraMove;
             timeToWait = 250 - timeSinceLastMove;
             if (timeToWait > 0) await this.sleep(timeToWait);
-        } while (timeToWait > 0);
+        } while (!this.disposed && timeToWait > 0);
     }
 
     sleep(ms) {
@@ -721,6 +780,7 @@ export class BlueMapApp {
     }
 
     updatePageAddress = () => {
+        if (this.disposed) return;
         let hash = "#";
 
         if (this.mapViewer.map) {
@@ -738,7 +798,7 @@ export class BlueMapApp {
             hash += ":" + this.appState.controls.state;
         }
 
-        history.replaceState(undefined, undefined, hash);
+        history.replaceState(history.state, "", hash);
     }
 
     loadPageAddress = async () => {
@@ -770,6 +830,7 @@ export class BlueMapApp {
             }
         }
 
+        if (this.disposed || this.mapViewer.map?.data.id !== values[0]) return false;
         switch (values[9]) {
             case "flat" : this.setFlatView(0); break;
             case "free" : this.setFreeFlight(0, controls.position.y); break;
@@ -794,6 +855,7 @@ export class BlueMapApp {
     mapInteraction = event => {
         if (event.detail.data.doubleTap) {
             let cm = this.mapViewer.controlsManager;
+            if (!cm.controls) return;
             let pos = event.detail.hit?.point || event.detail.object?.getWorldPosition(new Vector3());
             if (!pos) return;
 
@@ -806,6 +868,7 @@ export class BlueMapApp {
             let startZ = cm.position.z;
             let targetZ = pos.z;
 
+            this.viewAnimation?.cancel();
             this.viewAnimation = animate(p => {
                 let ep = EasingFunctions.easeInOutQuad(p);
                 cm.distance = MathUtils.lerp(startDistance, targetDistance, ep);

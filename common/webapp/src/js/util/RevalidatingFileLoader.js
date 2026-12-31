@@ -125,7 +125,7 @@ export class RevalidatingFileLoader extends Loader {
         let loadingEntry = loading[url];
 
         if (
-            loadingEntry !== undefined &&
+            loadingEntry !== undefined && !loadingEntry.signal.aborted &&
             (!revalidatedUrls ||
                 loadingEntry.revalidatedUrls === revalidatedUrls)
         ) {
@@ -136,6 +136,7 @@ export class RevalidatingFileLoader extends Loader {
         // Create new loading entry (replacing if duplicate with different revalidatedUrls)
         loadingEntry = loading[url] = {
             revalidatedUrls,
+            signal: this._abortController.signal,
             callbacks: [{onLoad, onProgress, onError}],
         };
 
@@ -282,11 +283,9 @@ export class RevalidatingFileLoader extends Loader {
                 }
             })
             .then((data) => {
-                // Add to cache only on HTTP success, so that we do not cache
-                // error response bodies as proper responses to requests.
-                Cache.add(`file:${url}`, data);
-
+                // A late response cannot replace the cache of a newer map.
                 if (loading[url] === loadingEntry) {
+                    if (!loadingEntry.signal.aborted) Cache.add(`file:${url}`, data);
                     delete loading[url];
                 }
 
