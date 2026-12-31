@@ -685,7 +685,7 @@ export class BlueMapApp {
     }
 
     async loadUserSettings(){
-        if (!isNaN(this.settings.resolutionDefault)) this.mapViewer.data.superSampling = this.settings.resolutionDefault;
+        this.mapViewer.superSampling = this.settings.resolutionDefault;
         if (!isNaN(this.settings.hiresSliderDefault)) this.mapViewer.data.loadedHiresViewDistance = this.settings.hiresSliderDefault;
         if (!isNaN(this.settings.lowresSliderDefault)) this.mapViewer.data.loadedLowresViewDistance = this.settings.lowresSliderDefault;
 

@@ -262,6 +262,15 @@ export const EasingFunctions = {
 }
 
 /**
+ * Normalize pointer motion to the displayed canvas, including host CSS scaling.
+ * Measure only during input. The canvas can be hidden when controls are created.
+ */
+export function getPointerScale(element, dimension = "height") {
+    const size = element.getBoundingClientRect()[dimension];
+    return size > 0 ? 1 / size : 0;
+}
+
+/**
  * Returns the offset position of an element
  *
  * Source: https://plainjs.com/javascript/styles/get-the-position-of-an-element-relative-to-the-document-24/

@@ -1,0 +1,87 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BlueMap embedded viewport test</title>
+<link rel="stylesheet" href="../dist/bluemap.css">
+<style>
+  body { width: 200vw; height: 200vh; padding: 230px 0 0 200px; }
+  #map-container {
+    width: 480px; height: 300px; padding: 10px; border: 4px solid;
+    transform: scale(0.75); transform-origin: top left;
+  }
+  #status { position: fixed; left: 1em; bottom: 1em; background: white; color: black; }
+</style>
+<div id="map-container" hidden></div>
+<div id="map-ui"></div>
+<pre id="status">Testing…</pre>
+<script src="../dist/bluemap.umd.js"></script>
+<script src="fixture.js"></script>
+<script type="module">
+  await runMapTest("hidden mount, resize, resolution, picking and drag scale", async ({ map, root, data, check, tick }) => {
+    data["settings.json"].resolutionDefault = 1.25;
+    const dispose = await map.load("#map-ui");
+    const app = window.bluemap;
+    const viewer = app.mapViewer;
+    const controls = viewer.controlsManager;
+    const canvas = viewer.renderer.domElement;
+    const bridge = window.BlueMapBridge;
+    const layout = async () => { await tick(); await tick(); };
+
+    function checkSize(width, height, sampling) {
+      const ratio = devicePixelRatio * sampling;
+      check(canvas.clientWidth === width && canvas.clientHeight === height, "Canvas does not fit the content box");
+      check(canvas.width === Math.floor(width * ratio) && canvas.height === Math.floor(height * ratio),
+        "Unexpected drawing resolution for " + sampling);
+      check(viewer.camera.aspect === width / height, "Camera has the wrong aspect ratio");
+      const overlay = viewer.css2dRenderer.getSize();
+      check(overlay.width === width && overlay.height === height, "Misaligned marker overlay");
+    }
+
+    check(Number.isFinite(viewer.camera.aspect), "Hidden mount left an invalid projection");
+    await layout();
+    check(viewer.lastFrame === 0, "Rendering an empty viewport");
+    root.hidden = false;
+    window.scrollTo(120, 160);
+    await layout();
+    checkSize(480, 300, 1.25);
+    bridge.setSuperSampling(1.5);
+    checkSize(480, 300, 1.5);
+    bridge.setSuperSampling(0);
+    bridge.setSuperSampling(NaN);
+    checkSize(480, 300, 1.5);
+    root.style.width = "400px";
+    root.style.height = "200px";
+    await layout();
+    checkSize(400, 200, 1.5);
+
+    // Hammer supplies viewport coordinates, including on scrolled pages.
+    const rect = canvas.getBoundingClientRect();
+    const center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    let ray;
+    root.addEventListener("bluemapMapInteraction", event => { ray = event.detail.ray; }, { once: true });
+    app.mapControls.onTap({ center });
+    check(ray?.distanceToPoint(controls.position) < 0.001, "Center tap missed the camera target");
+
+    // One tenth of the displayed height should pan by the same fraction at any scale.
+    const origin = controls.position.clone();
+    canvas.dispatchEvent(new MouseEvent("mousedown", { buttons: 1, clientX: 60 }));
+    window.dispatchEvent(new MouseEvent("mousemove", { buttons: 1, clientX: 60 - rect.height / 10 }));
+    window.dispatchEvent(new MouseEvent("mouseup", { button: 0 }));
+    app.mapControls.mouseMove.update(100);
+    const expected = controls.distance * app.mapControls.mouseMove.speed / 10;
+    check(Math.abs(controls.position.x - origin.x - expected) < 0.001, "Drag used stale dimensions");
+
+    bridge.setFreeFlight(0, 42);
+    const rotation = controls.rotation;
+    const pan = app.freeFlightControls.touchPan;
+    pan.onTouchDown({ center });
+    pan.onTouchMove({ center: { x: center.x - rect.height / 10, y: center.y } });
+    pan.onTouchUp({});
+    pan.update(16.666);
+    check(Math.abs(controls.rotation - rotation - pan.speed * pan.stiffness / 10) < 0.001,
+      "Free flight used stale touch dimensions");
+    dispose();
+    root.style.width = "500px";
+    await layout();
+    check(!canvas.isConnected && viewer.camera.aspect === 2, "Resize reached a disposed viewer");
+  });
+</script>

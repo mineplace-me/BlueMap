@@ -25,7 +25,7 @@
 
 import {MathUtils} from "three";
 import {MapControls} from "../MapControls";
-import {softMax, softSet} from "../../../util/Utils";
+import {getPointerScale, softMax, softSet} from "../../../util/Utils";
 
 export class MouseAngleControls {
 
@@ -47,9 +47,6 @@ export class MouseAngleControls {
 
         this.speed = speed;
         this.stiffness = stiffness;
-
-        this.pixelToSpeedMultiplierY = 0;
-        this.updatePixelToSpeedMultiplier();
     }
 
     /**
@@ -62,8 +59,6 @@ export class MouseAngleControls {
         window.addEventListener("mousemove", this.onMouseMove);
         window.addEventListener("mouseup", this.onMouseUp);
         window.addEventListener("wheel", this.onWheel);
-
-        window.addEventListener("resize", this.updatePixelToSpeedMultiplier);
     }
 
     stop() {
@@ -71,8 +66,6 @@ export class MouseAngleControls {
         window.removeEventListener("mousemove", this.onMouseMove);
         window.removeEventListener("mouseup", this.onMouseUp);
         window.removeEventListener("wheel", this.onWheel);
-
-        window.removeEventListener("resize", this.updatePixelToSpeedMultiplier);
     }
 
     /**
@@ -82,10 +75,11 @@ export class MouseAngleControls {
     update(delta, map) {
         if (this.deltaAngle === 0) return;
 
+        const scale = getPointerScale(this.target);
         let smoothing = this.stiffness / (16.666 / delta);
         smoothing = MathUtils.clamp(smoothing, 0, 1);
 
-        this.manager.angle += this.deltaAngle * smoothing * this.speed * this.pixelToSpeedMultiplierY;
+        this.manager.angle += this.deltaAngle * smoothing * this.speed * scale;
 
         if (this.dynamicDistance) {
             let targetDistance = this.startDistance
@@ -145,10 +139,6 @@ export class MouseAngleControls {
 
     onWheel = evt => {
         this.dynamicDistance = false;
-    }
-
-    updatePixelToSpeedMultiplier = () => {
-        this.pixelToSpeedMultiplierY = 1 / this.target.clientHeight;
     }
 
 }

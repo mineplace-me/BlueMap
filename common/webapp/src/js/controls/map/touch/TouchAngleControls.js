@@ -24,7 +24,7 @@
  */
 
 import {MathUtils} from "three";
-import {softMax} from "../../../util/Utils";
+import {getPointerScale, softMax} from "../../../util/Utils";
 import {MapControls} from "../MapControls";
 
 export class TouchAngleControls {
@@ -46,9 +46,6 @@ export class TouchAngleControls {
 
         this.speed = speed;
         this.stiffness = stiffness;
-
-        this.pixelToSpeedMultiplierY = 0;
-        this.updatePixelToSpeedMultiplier();
     }
 
     /**
@@ -61,8 +58,6 @@ export class TouchAngleControls {
         this.hammer.on("tiltmove", this.onTouchMove);
         this.hammer.on("tiltend", this.onTouchUp);
         this.hammer.on("tiltcancel", this.onTouchUp);
-
-        window.addEventListener("resize", this.updatePixelToSpeedMultiplier);
     }
 
     stop() {
@@ -70,8 +65,6 @@ export class TouchAngleControls {
         this.hammer.off("tiltmove", this.onTouchMove);
         this.hammer.off("tiltend", this.onTouchUp);
         this.hammer.off("tiltcancel", this.onTouchUp);
-
-        window.removeEventListener("resize", this.updatePixelToSpeedMultiplier);
     }
 
     /**
@@ -81,10 +74,11 @@ export class TouchAngleControls {
     update(delta, map) {
         if (this.deltaAngle === 0) return;
 
+        const scale = getPointerScale(this.target);
         let smoothing = this.stiffness / (16.666 / delta);
         smoothing = MathUtils.clamp(smoothing, 0, 1);
 
-        this.manager.angle += this.deltaAngle * smoothing * this.speed * this.pixelToSpeedMultiplierY;
+        this.manager.angle += this.deltaAngle * smoothing * this.speed * scale;
         this.manager.angle = softMax(this.manager.angle, MapControls.getMaxPerspectiveAngleForDistance(this.manager.distance), 0.8);
 
         this.deltaAngle *= 1 - smoothing;
@@ -125,10 +119,6 @@ export class TouchAngleControls {
      */
     onTouchUp = evt => {
         this.moving = false;
-    }
-
-    updatePixelToSpeedMultiplier = () => {
-        this.pixelToSpeedMultiplierY = 1 / this.target.clientHeight;
     }
 
 }

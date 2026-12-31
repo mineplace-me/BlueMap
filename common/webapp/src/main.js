@@ -98,7 +98,7 @@ async function load(el, { signal } = {}) {
       getMode: () => bluemap.appState?.controls?.state,
       getPosition: () => ({ ...(bluemap.mapViewer?.controlsManager?.position || {}) }),
       updateMap: () => bluemap.updateMap?.(),
-      setSuperSampling: (v) => { bluemap.mapViewer.data.superSampling = v; bluemap.mapViewer.redraw(); bluemap.saveUserSettings(); },
+      setSuperSampling: (v) => { bluemap.mapViewer.superSampling = v; bluemap.saveUserSettings(); },
       setHiresDistance: (v) => { bluemap.mapViewer.data.loadedHiresViewDistance = v; bluemap.mapViewer.updateLoadedMapArea(); bluemap.saveUserSettings(); },
       setLowresDistance: (v) => { bluemap.mapViewer.data.loadedLowresViewDistance = v; bluemap.mapViewer.updateLoadedMapArea(); bluemap.saveUserSettings(); },
       setMouseSensitivity: (v) => { bluemap.appState.controls.mouseSensitivity = v; bluemap.updateControlsSettings(); bluemap.saveUserSettings(); },

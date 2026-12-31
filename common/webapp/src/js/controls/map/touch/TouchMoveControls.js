@@ -24,7 +24,7 @@ import {MathUtils, Vector2} from "three";
  * THE SOFTWARE.
  */
 
-import {VEC2_ZERO} from "../../../util/Utils";
+import {getPointerScale, VEC2_ZERO} from "../../../util/Utils";
 
 export class TouchMoveControls {
 
@@ -47,10 +47,6 @@ export class TouchMoveControls {
 
         this.speed = speed;
         this.stiffness = stiffness;
-
-        this.pixelToSpeedMultiplierX = 0;
-        this.pixelToSpeedMultiplierY = 0;
-        this.updatePixelToSpeedMultiplier();
     }
 
     /**
@@ -63,8 +59,6 @@ export class TouchMoveControls {
         this.hammer.on("movemove", this.onTouchMove);
         this.hammer.on("moveend", this.onTouchUp);
         this.hammer.on("movecancel", this.onTouchUp);
-
-        window.addEventListener("resize", this.updatePixelToSpeedMultiplier);
     }
 
     stop() {
@@ -72,8 +66,6 @@ export class TouchMoveControls {
         this.hammer.off("movemove", this.onTouchMove);
         this.hammer.off("moveend", this.onTouchUp);
         this.hammer.off("movecancel", this.onTouchUp);
-
-        window.removeEventListener("resize", this.updatePixelToSpeedMultiplier);
     }
 
     /**
@@ -83,14 +75,15 @@ export class TouchMoveControls {
     update(delta, map) {
         if (this.deltaPosition.x === 0 && this.deltaPosition.y === 0) return;
 
+        const scale = getPointerScale(this.target);
         let smoothing = this.stiffness / (16.666 / delta);
         smoothing = MathUtils.clamp(smoothing, 0, 1);
 
         let directionDelta = TouchMoveControls.tempVec2_1.copy(this.deltaPosition);
         directionDelta.rotateAround(VEC2_ZERO, this.manager.rotation);
 
-        this.manager.position.x += directionDelta.x * smoothing * this.manager.distance * this.speed * this.pixelToSpeedMultiplierX;
-        this.manager.position.z += directionDelta.y * smoothing * this.manager.distance * this.speed * this.pixelToSpeedMultiplierY;
+        this.manager.position.x += directionDelta.x * smoothing * this.manager.distance * this.speed * scale;
+        this.manager.position.z += directionDelta.y * smoothing * this.manager.distance * this.speed * scale;
 
         this.deltaPosition.multiplyScalar(1 - smoothing);
         if (this.deltaPosition.lengthSq() < 0.0001) {
@@ -138,11 +131,6 @@ export class TouchMoveControls {
         if (evt.pointerType === "mouse") return;
 
         this.moving = false;
-    }
-
-    updatePixelToSpeedMultiplier = () => {
-        this.pixelToSpeedMultiplierX = (1 / this.target.clientWidth) * (this.target.clientWidth / this.target.clientHeight);
-        this.pixelToSpeedMultiplierY = 1 / this.target.clientHeight;
     }
 
 }

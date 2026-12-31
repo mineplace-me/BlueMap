@@ -24,6 +24,7 @@
  */
 
 import {MathUtils} from "three";
+import {getPointerScale} from "../../../util/Utils";
 
 export class MouseRotateControls {
 
@@ -46,9 +47,6 @@ export class MouseRotateControls {
         this.speedRight = speedRight;
         this.speedCapture = speedCapture;
         this.stiffness = stiffness;
-
-        this.pixelToSpeedMultiplier = 0;
-        this.updatePixelToSpeedMultiplier();
     }
 
     /**
@@ -60,16 +58,12 @@ export class MouseRotateControls {
         this.target.addEventListener("mousedown", this.onMouseDown);
         window.addEventListener("mousemove", this.onMouseMove);
         window.addEventListener("mouseup", this.onMouseUp);
-
-        window.addEventListener("resize", this.updatePixelToSpeedMultiplier);
     }
 
     stop() {
         this.target.removeEventListener("mousedown", this.onMouseDown);
         window.removeEventListener("mousemove", this.onMouseMove);
         window.removeEventListener("mouseup", this.onMouseUp);
-
-        window.removeEventListener("resize", this.updatePixelToSpeedMultiplier);
     }
 
     /**
@@ -109,15 +103,15 @@ export class MouseRotateControls {
      * @param evt {MouseEvent}
      */
     onMouseMove = evt => {
-        if (document.pointerLockElement) {
-            this.deltaRotation -= evt.movementX * this.speedCapture * this.pixelToSpeedMultiplier;
-        }
-
-        else if(this.moving){
+        if (document.pointerLockElement !== this.target && !this.moving) return;
+        const scale = getPointerScale(this.target);
+        if (document.pointerLockElement === this.target) {
+            this.deltaRotation -= evt.movementX * this.speedCapture * scale;
+        } else {
             if (evt.buttons === 1) {
-                this.deltaRotation -= (evt.x - this.lastX) * this.speedLeft * this.pixelToSpeedMultiplier;
+                this.deltaRotation -= (evt.x - this.lastX) * this.speedLeft * scale;
             } else {
-                this.deltaRotation -= (evt.x - this.lastX) * this.speedRight * this.pixelToSpeedMultiplier;
+                this.deltaRotation -= (evt.x - this.lastX) * this.speedRight * scale;
             }
         }
 
@@ -130,10 +124,6 @@ export class MouseRotateControls {
      */
     onMouseUp = evt => {
         this.moving = false;
-    }
-
-    updatePixelToSpeedMultiplier = () => {
-        this.pixelToSpeedMultiplier = (1 / this.target.clientWidth) * (this.target.clientWidth / this.target.clientHeight);
     }
 
 }

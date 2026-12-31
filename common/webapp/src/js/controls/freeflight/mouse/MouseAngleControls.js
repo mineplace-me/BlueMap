@@ -24,6 +24,7 @@
  */
 
 import {MathUtils} from "three";
+import {getPointerScale} from "../../../util/Utils";
 
 export class MouseAngleControls {
 
@@ -46,9 +47,6 @@ export class MouseAngleControls {
         this.speedRight = speedRight;
         this.speedCapture = speedCapture;
         this.stiffness = stiffness;
-
-        this.pixelToSpeedMultiplier = 0;
-        this.updatePixelToSpeedMultiplier();
     }
 
     /**
@@ -60,16 +58,12 @@ export class MouseAngleControls {
         this.target.addEventListener("mousedown", this.onMouseDown);
         window.addEventListener("mousemove", this.onMouseMove);
         window.addEventListener("mouseup", this.onMouseUp);
-
-        window.addEventListener("resize", this.updatePixelToSpeedMultiplier);
     }
 
     stop() {
         this.target.removeEventListener("mousedown", this.onMouseDown);
         window.removeEventListener("mousemove", this.onMouseMove);
         window.removeEventListener("mouseup", this.onMouseUp);
-
-        window.removeEventListener("resize", this.updatePixelToSpeedMultiplier);
     }
 
     /**
@@ -109,15 +103,15 @@ export class MouseAngleControls {
      * @param evt {MouseEvent}
      */
     onMouseMove = evt => {
-        if (document.pointerLockElement) {
-            this.deltaAngle += evt.movementY * this.speedCapture * this.pixelToSpeedMultiplier;
-        }
-
-        else if(this.moving){
+        if (document.pointerLockElement !== this.target && !this.moving) return;
+        const scale = getPointerScale(this.target);
+        if (document.pointerLockElement === this.target) {
+            this.deltaAngle += evt.movementY * this.speedCapture * scale;
+        } else {
             if (evt.buttons === 1) {
-                this.deltaAngle += (evt.y - this.lastY) * this.speedLeft * this.pixelToSpeedMultiplier;
+                this.deltaAngle += (evt.y - this.lastY) * this.speedLeft * scale;
             } else {
-                this.deltaAngle += (evt.y - this.lastY) * this.speedRight * this.pixelToSpeedMultiplier;
+                this.deltaAngle += (evt.y - this.lastY) * this.speedRight * scale;
             }
         }
 
@@ -130,10 +124,6 @@ export class MouseAngleControls {
      */
     onMouseUp = evt => {
         this.moving = false;
-    }
-
-    updatePixelToSpeedMultiplier = () => {
-        this.pixelToSpeedMultiplier = 1 / this.target.clientHeight;
     }
 
 }

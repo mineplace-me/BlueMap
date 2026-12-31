@@ -48,9 +48,12 @@ unmount?.()
 
 Both cleanup methods are safe to repeat. The returned function leaves a newer map alone. To stop an in-progress load, pass `{ signal: controller.signal }` as the second argument to `load()` and call `controller.abort()` when the view closes. A canceled load resolves without a cleanup function and emits no `bluemap:ready` event.
 
-### Browser regression test
+### Browser regression tests
 
-After building from source, open `tests/lifecycle.html` in a WebGL 2 browser. It uses a synthetic world to check geometry loading, marker updates, keyboard handling, host removal, replacement, repeated disposal and cancellation.
+Build the library, then open each HTML file in `tests/` directly in a WebGL 2 browser. Each page runs against the production UMD bundle, uses a synthetic world and displays a PASS or FAIL message. No server or live map is needed.
+
+- `lifecycle.html` checks geometry loading, marker updates, keyboard handling, host removal, replacement, repeated disposal and cancellation.
+- `viewport.html` checks a hidden mount, container resizing, display resolution, picking after scrolling, mouse dragging and touch controls.
 
 ### Compile and Hot-Reload for Development
 

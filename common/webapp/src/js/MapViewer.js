@@ -27,7 +27,7 @@ import {Map} from "./map/Map";
 import {SkyboxScene} from "./skybox/SkyboxScene";
 import {ControlsManager} from "./controls/ControlsManager";
 import Stats from "./util/Stats";
-import {alert, dispatchEvent, elementOffset, htmlToElement, softClamp} from "./util/Utils";
+import {dispatchEvent, htmlToElement} from "./util/Utils";
 import {TileManager} from "./map/TileManager";
 import {HIRES_VERTEX_SHADER} from "./map/hires/HiresVertexShader";
 import {HIRES_FRAGMENT_SHADER} from "./map/hires/HiresFragmentShader";
@@ -129,7 +129,12 @@ export class MapViewer {
 		// initialize
 		this.initializeRootElement();
 
-		// handle window resizes
+		// The host may resize or become visible without a window resize.
+		if (typeof ResizeObserver !== "undefined") {
+			this.resizeObserver = new ResizeObserver(this.handleContainerResize);
+			this.resizeObserver.observe(this.container);
+		}
+		// Also catch pixel ratio changes, e.g. moving between monitors.
 		window.addEventListener("resize", this.handleContainerResize);
 
 		// start render-loop
@@ -143,6 +148,7 @@ export class MapViewer {
 		clearTimeout(this.areaUpdate);
 		this.events.removeEventListener("bluemapCameraMoved", this.redraw);
 		this.events.removeEventListener("bluemapTileLoaded", this.redraw);
+		this.resizeObserver?.disconnect();
 		window.removeEventListener("resize", this.handleContainerResize);
 		this.controlsManager.controls = null;
 		this.map?.unload();
@@ -170,6 +176,7 @@ export class MapViewer {
 		this.rootElement.appendChild(outerDiv);
 
 		// 3d-canvas
+		this.renderer.domElement.style.display = "block";
 		outerDiv.appendChild(this.renderer.domElement);
 
 		// html-markers
@@ -189,13 +196,20 @@ export class MapViewer {
 	 * Updates the render-resolution and aspect ratio based on the size of the root-element
 	 */
 	handleContainerResize = () => {
-		this.renderer.setSize(this.rootElement.clientWidth, this.rootElement.clientHeight);
-		this.renderer.setPixelRatio(window.devicePixelRatio * this.superSampling);
+		if (this.disposed) return;
+		const {clientWidth: width, clientHeight: height} = this.container;
+		this.hasViewport = width > 0 && height > 0;
+		if (!this.hasViewport) return;
 
-		this.css2dRenderer.setSize(this.rootElement.clientWidth, this.rootElement.clientHeight);
-
-		this.camera.aspect = this.rootElement.clientWidth / this.rootElement.clientHeight;
-		this.camera.updateProjectionMatrix();
+		const size = this.css2dRenderer.getSize();
+		const ratio = window.devicePixelRatio * this.superSampling;
+		if (width !== size.width || height !== size.height) {
+			this.renderer.setSize(width, height);
+			this.css2dRenderer.setSize(width, height);
+			this.camera.aspect = width / height;
+			this.camera.updateProjectionMatrix();
+		}
+		if (ratio !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(ratio);
 
 		this.redraw();
 	};
@@ -210,10 +224,12 @@ export class MapViewer {
 	 * @param data {object} - Custom event data that will be added to the interaction-event
 	 */
 	handleMapInteraction(screenPosition, data = {}) {
-		let rootOffset = elementOffset(this.rootElement);
-		let normalizedScreenPos = new Vector2(
-			((screenPosition.x - rootOffset.left) / this.rootElement.clientWidth) * 2 - 1,
-			-((screenPosition.y - rootOffset.top) / this.rootElement.clientHeight) * 2 + 1
+		// Pointer positions and the displayed canvas bounds are both in viewport pixels.
+		const {left, top, width, height} = this.renderer.domElement.getBoundingClientRect();
+		if (!width || !height) return;
+		const normalizedScreenPos = new Vector2(
+			((screenPosition.x - left) / width) * 2 - 1,
+			-((screenPosition.y - top) / height) * 2 + 1
 		);
 
 		if (this.map && this.map.isLoaded){
@@ -314,6 +330,7 @@ export class MapViewer {
 	renderLoop = (now) => {
 		if (this.disposed) return;
 		this.frame = requestAnimationFrame(this.renderLoop);
+		if (!this.hasViewport) return;
 
 		// calculate delta time
 		if (this.lastFrame <= 0) this.lastFrame = now;
@@ -523,6 +540,8 @@ export class MapViewer {
 	 * @param value {number}
 	 */
 	set superSampling(value) {
+		value = Number(value);
+		if (!Number.isFinite(value) || value <= 0) return;
 		this.data.superSampling = value;
 		this.handleContainerResize();
 	}
