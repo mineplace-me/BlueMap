@@ -726,8 +726,8 @@ export class BlueMapApp {
 
         // If it's a reload, we assume the user is troubleshooting and actually
         // wants to fully refresh the map.
-        const [entry] = performance.getEntriesByType("navigation");
-        if (entry.type === "reload") {
+        const entry = performance.getEntriesByType?.("navigation")?.[0];
+        if (entry?.type === "reload") {
             this.mapViewer.clearTileCache();
         }
 
@@ -751,38 +751,43 @@ export class BlueMapApp {
     }
 
     saveUserSettings() {
-        if (this.disposed || !this.settings.useCookies) return;
+        if (this.disposed || !this.settings?.useCookies) return;
 
-        this.saveUserSetting("resetSettings", false);
-
-        this.saveUserSetting("superSampling", this.mapViewer.data.superSampling);
-        this.saveUserSetting("hiresViewDistance", this.mapViewer.data.loadedHiresViewDistance);
-        this.saveUserSetting("lowresViewDistance", this.mapViewer.data.loadedLowresViewDistance);
-        this.saveUserSetting("mouseSensitivity", this.appState.controls.mouseSensitivity);
-        this.saveUserSetting("invertMouse", this.appState.controls.invertMouse);
-        this.saveUserSetting("pauseTileLoading", this.appState.controls.pauseTileLoading);
-        this.saveUserSetting("showZoomButtons", this.appState.controls.showZoomButtons);
-        this.saveUserSetting("theme", this.appState.theme);
-        this.saveUserSetting("screenshotClipboard", this.appState.screenshot.clipboard);
-        this.saveUserSetting("lang", i18n.locale.value);
-        this.saveUserSetting("chunkBorders", this.mapViewer.data.uniforms.chunkBorders.value);
-        this.saveUserSetting("debug", this.appState.debug);
-
-        alert(this.events, "Settings saved!", "info");
+        const settings = {
+            resetSettings: false,
+            superSampling: this.mapViewer.data.superSampling,
+            hiresViewDistance: this.mapViewer.data.loadedHiresViewDistance,
+            lowresViewDistance: this.mapViewer.data.loadedLowresViewDistance,
+            mouseSensitivity: this.appState.controls.mouseSensitivity,
+            invertMouse: this.appState.controls.invertMouse,
+            pauseTileLoading: this.appState.controls.pauseTileLoading,
+            showZoomButtons: this.appState.controls.showZoomButtons,
+            theme: this.appState.theme,
+            screenshotClipboard: this.appState.screenshot.clipboard,
+            lang: i18n.locale.value,
+            chunkBorders: this.mapViewer.data.uniforms.chunkBorders.value,
+            debug: this.appState.debug
+        };
+        let saved = true;
+        for (const [key, value] of Object.entries(settings)) {
+            if (!this.saveUserSetting(key, value)) saved = false;
+        }
+        if (saved) alert(this.events, "Settings saved!", "info");
     }
 
-    loadUserSetting(key, defaultValue){
-        let value = getLocalStorage("bluemap-" + key);
-
+    loadUserSetting(key, defaultValue) {
+        const value = getLocalStorage("bluemap-" + key);
         if (value === undefined) return defaultValue;
+        if (defaultValue !== null && typeof value !== typeof defaultValue) return defaultValue;
+        if (typeof value === "number" && !Number.isFinite(value)) return defaultValue;
         return value;
     }
 
-    saveUserSetting(key, value){
-        if (this.savedUserSettings.get(key) !== value){
-            this.savedUserSettings.set(key, value);
-            setLocalStorage("bluemap-" + key, value);
-        }
+    saveUserSetting(key, value) {
+        if (this.savedUserSettings.get(key) === value) return true;
+        if (!setLocalStorage("bluemap-" + key, value)) return false;
+        this.savedUserSettings.set(key, value);
+        return true;
     }
 
     cameraMoved = () => {
@@ -825,7 +830,12 @@ export class BlueMapApp {
             hash += ":" + this.appState.controls.state;
         }
 
-        history.replaceState(history.state, "", hash);
+        try {
+            history.replaceState(history.state, "", hash);
+        } catch (error) {
+            // An embedded host may prohibit URL changes. Keep navigation usable.
+            if (error.name !== "SecurityError") throw error;
+        }
     }
 
     loadPageAddress = async () => {

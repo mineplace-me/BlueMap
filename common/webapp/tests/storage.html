@@ -1,0 +1,65 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BlueMap restricted browser test</title>
+<link rel="stylesheet" href="../dist/bluemap.css">
+<style>#map-container { width: 480px; height: 300px; }</style>
+<div id="map-container"></div>
+<div id="map-ui"></div>
+<pre id="status">Testing…</pre>
+<script src="../dist/bluemap.umd.js"></script>
+<script src="fixture.js"></script>
+<script type="module">
+  await runMapTest("restricted storage, failed saves and embedded navigation", async ({ map, root, data, check }) => {
+    const allowStorage = get => Object.defineProperty(window, "localStorage", { configurable: true, get });
+    let ready = 0;
+    let saved = 0;
+    window.addEventListener("bluemap:ready", () => ++ready);
+    root.addEventListener("bluemapAlert", event => {
+      if (event.detail.message === "Settings saved!") ++saved;
+    });
+    allowStorage(() => { throw new DOMException("Storage blocked by the host", "SecurityError"); });
+    // Marker sets consult storage even when user preferences are disabled.
+    const dispose = await map.load("#map-ui");
+    check(typeof dispose === "function" && ready === 1, "Blocked storage prevented startup");
+    const set = new BlueMap.MarkerSet("restricted", { toggleable: true, defaultHidden: true });
+    check(!set.visible, "Default marker visibility was lost");
+    set.visible = true;
+    set.data.saveState();
+    check(set.visible, "Visibility depended on a successful save");
+    dispose();
+
+    const values = new Map([
+      ["bluemap-superSampling", "1.25"],
+      ["bluemap-mouseSensitivity", "broken"],
+      ["bluemap-invertMouse", "null"],
+      ["bluemap-lowresViewDistance", "1e9999"]
+    ]);
+    let full = true;
+    const storage = {
+      getItem: key => values.get(key) ?? null,
+      setItem(key, value) {
+        if (full) throw new DOMException("No space left", "QuotaExceededError");
+        values.set(key, value);
+      }
+    };
+    allowStorage(() => storage);
+    performance.getEntriesByType = () => [];
+    history.replaceState = () => { throw new DOMException("Navigation blocked by the host", "SecurityError"); };
+    data["settings.json"].useCookies = true;
+    const unmount = await map.load("#map-ui");
+    check(typeof unmount === "function" && ready === 2, "Failed saves or navigation timing prevented startup");
+    const bridge = window.BlueMapBridge;
+    const settings = bridge.getSettings();
+    check(settings.superSampling === 1.25 && settings.mouseSensitivity === 1 &&
+      settings.invertMouse === false && settings.lowresDistance === 0, "Invalid stored preferences replaced defaults");
+    bridge.setFreeFlight(0, 17);
+    bridge.setSuperSampling(1.5);
+    check(bridge.getPosition().y === 17 && bridge.getSettings().superSampling === 1.5,
+      "Blocked browser APIs interfered with camera controls");
+    check(saved === 0 && values.get("bluemap-superSampling") === "1.25", "Failed write was recorded as saved");
+    full = false;
+    window.bluemap.saveUserSettings();
+    check(saved === 1 && values.get("bluemap-superSampling") === "1.5", "Failed save was never retried");
+    unmount();
+  });
+</script>

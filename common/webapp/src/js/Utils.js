@@ -2,10 +2,16 @@ import parseHocon from 'hocon-parser'
 
 /**
  * Converts a given value to JSON and writes it to the given key in
- * localStorage.
+ * localStorage. A sandboxed embed or a full quota can prevent saving.
+ * @returns {boolean} Whether the setting was persisted.
  */
 export const setLocalStorage = (key, value) => {
-    localStorage.setItem(key, JSON.stringify(value));
+    try {
+        localStorage.setItem(key, JSON.stringify(value));
+        return true;
+    } catch {
+        return false;
+    }
 };
 
 /**
@@ -13,7 +19,13 @@ export const setLocalStorage = (key, value) => {
  * in JSON format, the parsed value will be returned.
  */
 export const getLocalStorage = key => {
-    const value = localStorage.getItem(key);
+    let value;
+    try {
+        value = localStorage.getItem(key);
+    } catch {
+        // Some browsers deny access to the localStorage property itself.
+        return undefined;
+    }
 
     // return undefined for not defined values
     // because "null" might be ambiguous if there is actually "null" stored for that key
