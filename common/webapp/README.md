@@ -56,6 +56,7 @@ Build the library, then open each HTML file in `tests/` directly in a WebGL 2 br
 - `input.html` checks host form editing, incomplete coordinates, switching views with controls held, touch cancellation and pointer lock fallbacks.
 - `markers.html` checks live HTML and POI refresh, label sorting, overlay cleanup and WebGL geometry counts.
 - `navigation.html` checks camera links, zoom limits, reset, compass and overlapping world changes with delayed live data.
+- `players.html` checks cross-world following, custom player image paths, canceled lookups and animation cleanup.
 - `viewport.html` checks a hidden mount, container resizing, display resolution, picking after scrolling, mouse dragging and touch controls.
 
 ### Compile and Hot-Reload for Development

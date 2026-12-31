@@ -1,0 +1,124 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BlueMap player navigation test</title>
+<link rel="stylesheet" href="../dist/bluemap.css">
+<style>#map-container { width: 480px; height: 300px; }</style>
+<div id="map-container"></div>
+<div id="map-ui"></div>
+<pre id="status">Testing…</pre>
+<script src="../dist/bluemap.umd.js"></script>
+<script src="fixture.js"></script>
+<script type="module">
+  await runMapTest("cross-world follow, player images, stale lookups and animation cleanup", async ({ map, data, check, tick }) => {
+    // Keep image requests entirely local while exercising a custom asset root.
+    const assets = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==#fixture";
+    const uuid = "test-player";
+    const visitor = { uuid, name: "Visitor", foreign: true, position: { x: -99, y: 0, z: 2 } };
+    const local = { uuid, name: "Visitor", foreign: false, position: { x: 57, y: 160, z: 50 } };
+    data["settings.json"].mapDataRoot = assets;
+    data["settings.json"].maps = ["world", "island"];
+    for (const id of data["settings.json"].maps) {
+      data[assets + "/" + id + "/settings.json"] = data["maps/world/settings.json"];
+      data[assets + "/" + id + "/textures.json"] = [];
+      data["maps/" + id + "/live/markers.json"] = {};
+      data["maps/" + id + "/live/players.json"] = { players: [id === "world" ? visitor : local] };
+    }
+    await map.load("#map-ui");
+    const app = window.bluemap;
+    const viewer = app.mapViewer;
+    const cm = viewer.controlsManager;
+    // Trigger the live-update steps explicitly.
+    clearTimeout(app.updateLoop);
+    app.playerMarkerManager.setAutoUpdateInterval(0);
+    const players = viewer.markers.markerSets.get("bm-players");
+    app.mainMenu.openPage("markers", "Players", { markerSet: players.data });
+    await tick();
+    const head = id => assets + "/" + id + "/assets/playerheads/" + uuid + ".png";
+    const menuImage = () => document.querySelector(".marker-item img").getAttribute("src");
+    check(menuImage() === head("world"), "Player list ignored the configured asset root");
+    const image = document.querySelector(".marker-item img");
+    let retries = 0;
+    Object.defineProperty(image, "src", { set() { retries++; } });
+    image.dispatchEvent(new Event("error"));
+    image.dispatchEvent(new Event("error"));
+    check(retries === 1, "Missing fallback caused repeated image requests");
+
+    // The button forwards the async selection. Wait for it independently of frame timing.
+    const select = app.selectMarker.bind(app);
+    let selection;
+    app.selectMarker = (...args) => (selection = select(...args));
+    document.querySelector(".follow-player-button").click();
+    delete app.selectMarker;
+    check(selection, "Follow button did not start a selection");
+    await selection;
+    await tick();
+    app.playerMarkerManager.setAutoUpdateInterval(0);
+    const target = app.playerMarkerManager.getPlayerMarker(uuid);
+    check(viewer.map.data.id === "island" && target?.visible, "Did not reach the destination world");
+    check(cm.position.x === 57 && cm.position.z === 50 && cm.controls.data.followingPlayer === target.data,
+      "Follow used the hidden marker from the original world");
+    check(target.data.playerHead === head("island") && menuImage() === head("island"), "Old world player image survived");
+
+    // The followed player moves worlds while the user cancels following.
+    app.playerMarkerManager.updateFromData({ players: [visitor] });
+    let finish;
+    data["maps/world/live/players.json"] = () => new Promise(resolve => {
+      finish = () => resolve(new Response(JSON.stringify({ players: [local] })));
+    });
+    const pending = app.followPlayerMarkerWorld();
+    cm.controls.stopFollowingPlayerMarker();
+    finish();
+    await pending;
+    check(viewer.map.data.id === "island" && !cm.controls.data.followingPlayer, "Canceled lookup moved the camera");
+
+    app.playerMarkerManager.updateFromData({ players: [local] });
+    const move = { ...local, position: { ...local.position, x: 1000 } };
+    target.updateFromData(move);
+    target.updateFromData(local);
+    await tick();
+    await tick();
+    check(target.position.x === local.position.x, "Superseded player movement continued");
+
+    target.updateFromData(move);
+    await tick();
+    app.playerMarkerManager.updateFromData({ players: [] });
+    const stopped = target.position.clone();
+    await tick();
+    check(target.position.equals(stopped) && !target.elementObject.element.isConnected, "Removed player kept animating");
+
+    data["maps/world/live/players.json"] = () => new Response("", { status: 503 });
+    check((await app.findPlayerMap(uuid))?.data.id === "island", "One unavailable world blocked the search");
+    data["maps/world/live/players.json"] = { players: [local] };
+    app.playerMarkerManager.updateFromData({ players: [local] });
+    cm.controls.followPlayerMarker(app.playerMarkerManager.getPlayerMarker(uuid));
+    app.playerMarkerManager.updateFromData({ players: [visitor] });
+    await app.followPlayerMarkerWorld();
+    check(viewer.map.data.id === "world" && cm.controls.data.followingPlayer === app.playerMarkerManager.getPlayerMarker(uuid).data,
+      "Automatic follow did not resume on the new world");
+
+    // Cancel after selecting a destination, before its own live player list arrives.
+    app.playerMarkerManager.setAutoUpdateInterval(0);
+    app.playerMarkerManager.updateFromData({ players: [visitor] });
+    data["maps/world/live/players.json"] = { players: [visitor] };
+    let secondFetch, release;
+    const started = new Promise(resolve => { secondFetch = resolve; });
+    data["maps/island/live/players.json"] = () => {
+      data["maps/island/live/players.json"] = () => new Promise(resolve => {
+        release = () => resolve(new Response(JSON.stringify({ players: [local] })));
+        secondFetch();
+      });
+      return new Response(JSON.stringify({ players: [local] }));
+    };
+    const switching = app.followPlayerMarkerWorld();
+    await started;
+    cm.controls.stopFollowingPlayerMarker();
+    release();
+    await switching;
+    check(!cm.controls.data.followingPlayer, "Late destination data restarted a canceled follow");
+
+    cm.controls.followPlayerMarker(app.playerMarkerManager.getPlayerMarker(uuid));
+    app.playerMarkerManager.updateFromData({ players: [] });
+    await app.followPlayerMarkerWorld();
+    check(!cm.controls.data.followingPlayer, "Following continued after the player left");
+  });
+</script>

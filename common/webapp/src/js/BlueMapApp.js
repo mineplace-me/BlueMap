@@ -250,51 +250,74 @@ export class BlueMapApp {
     }
 
     async followPlayerMarkerWorld() {
-        /** @type {PlayerLike} */
-        let player = this.mapViewer.controlsManager.controls?.data.followingPlayer;
-
-        if (this.mapViewer.map && player) {
-            if (player.foreign){
-
-                let matchingMap = await this.findPlayerMap(player.playerUuid)
-                if (this.disposed) return;
-                if (matchingMap) {
-                    this.mainMenu.closeAll();
-                    await this.switchMap(matchingMap.data.id, false);
-                    if (this.disposed || this.mapViewer.map !== matchingMap) return;
-                    let playerMarker = this.playerMarkerManager.getPlayerMarker(player.playerUuid);
-                    if (playerMarker && this.mapViewer.controlsManager.controls.followPlayerMarker)
-                        this.mapViewer.controlsManager.controls.followPlayerMarker(playerMarker);
-                } else {
-                    if (this.mapViewer.controlsManager.controls.stopFollowingPlayerMarker)
-                        this.mapViewer.controlsManager.controls.stopFollowingPlayerMarker();
-                }
-            }
+        const controls = this.mapViewer.controlsManager.controls;
+        const player = controls?.data.followingPlayer;
+        if (!this.mapViewer.map || !player) return;
+        if (player.removed) {
+            const replacement = this.playerMarkerManager?.getPlayerMarker(player.playerUuid);
+            if (replacement) controls.followPlayerMarker(replacement);
+            else controls.stopFollowingPlayerMarker();
+        } else if (player.foreign) {
+            await this.selectMarker(player, { follow: true, continuing: true });
         }
     }
 
-    async findPlayerMap(playerUuid) {
-        /** @type BlueMapMap */
-        let matchingMap = null;
-
-        // search for the map that contains the player
-        if (this.maps.length < 20) {
-            for (let map of this.maps) {
-                let playerData = await this.loadPlayerData(map);
-                if (this.disposed) return null;
-                if (!Array.isArray(playerData.players)) continue;
-                for (let p of playerData.players) {
-                    if (p.uuid === playerUuid && !p.foreign) {
-                        matchingMap = map;
-                        break;
-                    }
-                }
-
-                if (matchingMap) break;
-            }
+    async selectMarker(marker, { follow = false, continuing = false } = {}) {
+        const cm = this.mapViewer.controlsManager;
+        const selection = this.markerSelection = Symbol();
+        if (!continuing) {
+            cm.controls?.stopFollowingPlayerMarker?.();
+            if (cm.controls) this.viewAnimation?.cancel();
         }
 
-        return matchingMap;
+        if (marker.type === "player" && marker.foreign) {
+            const source = this.mapRequest;
+            const destination = await this.findPlayerMap(marker.playerUuid);
+            if (this.disposed || marker.removed || selection !== this.markerSelection || source !== this.mapRequest) return;
+            if (continuing && (cm.controls?.data.followingPlayer !== marker || !marker.foreign)) return;
+            if (!destination) {
+                if (continuing) cm.controls.stopFollowingPlayerMarker();
+                return;
+            }
+
+            if (continuing) this.mainMenu.closeAll();
+            const keepControls = continuing && destination.hasView(this.appState.controls.state);
+            const switching = this.switchMap(destination.data.id, !continuing);
+            const request = this.mapRequest;
+            try {
+                await switching;
+            } catch (error) {
+                if (!this.disposed && request === this.mapRequest) alert(this.events, error, "warning");
+                return;
+            }
+            if (this.disposed || selection !== this.markerSelection || request !== this.mapRequest) return;
+            if (keepControls && cm.controls?.data.followingPlayer !== marker) return;
+            // The old entry was hidden and belongs to the previous world's player set.
+            marker = this.playerMarkerManager.getPlayerMarker(marker.playerUuid)?.data;
+        }
+
+        if (!marker?.visible) {
+            if (continuing) cm.controls?.stopFollowingPlayerMarker?.();
+            return;
+        }
+        if (follow && marker.type === "player") cm.controls?.followPlayerMarker?.(marker);
+        cm.position.copy(marker.position);
+    }
+
+    async findPlayerMap(playerUuid) {
+        if (this.maps.length >= 20) return null;
+        for (const map of this.maps) {
+            try {
+                const data = await this.loadPlayerData(map);
+                if (this.disposed) return null;
+                if (Array.isArray(data.players) && data.players.some(p => p.uuid === playerUuid && !p.foreign)) return map;
+            } catch (error) {
+                if (this.disposed) return null;
+                // Live data can be disabled for individual worlds.
+                alert(this.events, error, "warning");
+            }
+        }
+        return null;
     }
 
     /**
@@ -446,16 +469,17 @@ export class BlueMapApp {
      */
     loadPlayerData(map) {
         return new Promise((resolve, reject) => {
+            const url = map.data.liveDataRoot + "/live/players.json";
             const loader = this.fileLoader;
             loader.setRevalidatedUrls(new Set()); // force no-cache requests
             loader.setResponseType("json");
-            loader.load(map.data.liveDataRoot + "/live/players.json",
+            loader.load(url,
                 fileData => {
-                    if (!fileData) reject(`Failed to parse '${this.fileUrl}'!`);
+                    if (!fileData) reject(`Failed to parse '${url}'!`);
                     else resolve(fileData);
                 },
                 () => {},
-                () => reject(`Failed to load '${this.fileUrl}'!`)
+                () => reject(`Failed to load '${url}'!`)
             )
         });
     }
@@ -842,6 +866,7 @@ export class BlueMapApp {
     }
 
     applyLocation({ mode, x, y, z, distance, rotation, angle, tilt }) {
+        this.markerSelection = null;
         this.viewAnimation?.cancel();
         const controls = this.mapViewer.controlsManager;
         controls.controls = mode === "free" ? this.freeFlightControls : this.mapControls;

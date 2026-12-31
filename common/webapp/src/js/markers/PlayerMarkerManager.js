@@ -51,6 +51,8 @@ export class PlayerMarkerManager extends MarkerManager {
     updateFromData(markerFileData) {
         let playerMarkerSet = this.getPlayerMarkerSet(Array.isArray(markerFileData.players));
         if (!playerMarkerSet) return false;
+        // The menu retains this set across world changes.
+        playerMarkerSet.data.playerheadsUrl = this.playerheadsUrl;
         return playerMarkerSet.updateFromPlayerData(markerFileData);
     }
 
@@ -75,7 +77,7 @@ export class PlayerMarkerManager extends MarkerManager {
      * @returns {PlayerMarker | undefined}
      */
     getPlayerMarker(playerUuid) {
-        return this.getPlayerMarkerSet().getPlayerMarker(playerUuid)
+        return this.getPlayerMarkerSet(false)?.getPlayerMarker(playerUuid);
     }
 
     clear() {

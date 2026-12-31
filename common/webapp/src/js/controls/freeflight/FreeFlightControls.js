@@ -127,7 +127,7 @@ export class FreeFlightControls {
         }
 
         // follow player marker
-        if (this.data.followingPlayer) {
+        if (this.data.followingPlayer && !this.data.followingPlayer.foreign) {
             this.manager.position.copy(this.data.followingPlayer.position);
             this.manager.rotation = (this.data.followingPlayer.rotation.yaw - 180) * DEG2RAD;
             this.manager.angle = -(this.data.followingPlayer.rotation.pitch - 90) * DEG2RAD;

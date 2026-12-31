@@ -2,7 +2,7 @@
   <div class="marker-item" :class="{'marker-hidden': !marker.visible}">
     <div class="marker-button" :title="marker.id" @click="click(false)">
       <div class="icon" v-if="marker.type === 'player'">
-        <img :src="'maps/' + mapId +  '/assets/playerheads/' + marker.playerUuid + '.png'" alt="playerhead" @error="steve">
+        <img :key="marker.playerHead" :src="marker.playerHead" alt="playerhead" @error.once="steve">
       </div>
       <div class="info">
         <div class="label">{{markerLabel}}</div>
@@ -16,7 +16,7 @@
         </div>
       </div>
     </div>
-    <div class="follow-player-button" :class="{active: controls.controls.followingPlayer && controls.controls.followingPlayer.id === marker.id}"
+    <div class="follow-player-button" :class="{active: controls.controls?.followingPlayer?.id === marker.id}"
          v-if="marker.type === 'player'" @click="click(true)" :title="$t('markers.followPlayerTitle')">
       <svg viewBox="0 0 30 30">
         <circle fill="none" stroke-width="3" stroke-miterlimit="10" cx="15" cy="15" r="10.375"/>
@@ -46,8 +46,7 @@ export default {
   data() {
     return {
       appState: this.$bluemap.appState,
-      controls: this.$bluemap.mapViewer.controlsManager.data,
-      mapId: this.$bluemap.mapViewer.data.map.id
+      controls: this.$bluemap.mapViewer.controlsManager.data
     }
   },
   computed: {
@@ -61,32 +60,8 @@ export default {
     }
   },
   methods: {
-    async click(follow) {
-      let cm = this.$bluemap.mapViewer.controlsManager;
-      
-      if (cm.controls && cm.controls.stopFollowingPlayerMarker) {
-        cm.controls.stopFollowingPlayerMarker();
-      }
-
-      if (this.marker.type === "player") {
-
-        if (this.marker.foreign) {
-          let matchingMap = await this.$bluemap.findPlayerMap(this.marker.playerUuid);
-          if (!matchingMap) return;
-
-          //this.$bluemap.appState.menu.closeAll();
-          await this.$bluemap.switchMap(matchingMap.data.id);
-        }
-
-        if (follow && cm.controls && cm.controls.followPlayerMarker && this.marker.visible) {
-          cm.controls.followPlayerMarker(this.marker);
-        }
-
-      } else if (!this.marker.visible) {
-        return;
-      }
-
-      cm.position.copy(this.marker.position);
+    click(follow) {
+      return this.$bluemap.selectMarker(this.marker, { follow });
     },
     steve(event) {
       event.target.src = "assets/steve.png";

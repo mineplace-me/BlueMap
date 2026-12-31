@@ -57,9 +57,7 @@ export class PlayerMarker extends Marker {
         this.playerHeadElement = this.element.getElementsByTagName("img")[0];
         this.playerNameElement = this.element.getElementsByTagName("div")[0];
 
-        this.addEventListener( 'removed', () => {
-            if (this.element.parentNode) this.element.parentNode.removeChild(this.element);
-        });
+        this.addEventListener("removed", () => this.elementObject.element.remove());
 
         this.playerHeadElement.addEventListener('error', () => {
             this.playerHeadElement.src = "assets/steve.png";
@@ -104,10 +102,13 @@ export class PlayerMarker extends Marker {
      */
     updateFromData(markerData) {
 
-        // animate position update
+        // A newer sample supersedes any unfinished movement, even if its delta is zero.
+        this.animation?.cancel();
+        this.animation = null;
         let pos = markerData.position || {};
         let rot = markerData.rotation || {};
-        if (!this.position.x && !this.position.y && !this.position.z) {
+        if (!this.hasPosition || this.data.foreign || markerData.foreign) {
+            this.hasPosition = true;
             this.position.set(
                 pos.x || 0,
                 (pos.y || 0) + 1.8,
@@ -128,13 +129,13 @@ export class PlayerMarker extends Marker {
                 y: ((pos.y || 0) + 1.8) - startPos.y,
                 z: (pos.z || 0) - startPos.z,
                 pitch: (rot.pitch || 0) - startPos.pitch,
-                yaw: (rot.yaw || 0) - startPos.yaw
+                yaw: ((rot.yaw || 0) - startPos.yaw) % 360
             }
-            while (deltaPos.yaw > 180) deltaPos.yaw -= 360;
-            while (deltaPos.yaw < -180) deltaPos.yaw += 360;
+            if (deltaPos.yaw > 180) deltaPos.yaw -= 360;
+            if (deltaPos.yaw < -180) deltaPos.yaw += 360;
 
             if (deltaPos.x || deltaPos.y || deltaPos.z || deltaPos.pitch || deltaPos.yaw) {
-                animate(progress => {
+                this.animation = animate(progress => {
                     let ease = EasingFunctions.easeInOutCubic(progress);
                     this.position.set(
                         startPos.x + deltaPos.x * ease || 0,
@@ -160,8 +161,9 @@ export class PlayerMarker extends Marker {
     dispose() {
         super.dispose();
 
-        let element = this.elementObject.element;
-        if (element.parentNode) element.parentNode.removeChild(element);
+        this.animation?.cancel();
+        this.data.removed = true;
+        this.elementObject.element.remove();
     }
 
 }

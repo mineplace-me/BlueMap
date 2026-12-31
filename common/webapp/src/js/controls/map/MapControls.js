@@ -164,7 +164,7 @@ export class MapControls {
         }
 
         // follow player marker
-        if (this.data.followingPlayer) {
+        if (this.data.followingPlayer && !this.data.followingPlayer.foreign) {
             this.manager.position.copy(this.data.followingPlayer.position);
         }
 
