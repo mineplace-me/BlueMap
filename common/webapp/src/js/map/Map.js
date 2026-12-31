@@ -30,8 +30,7 @@ import {
 	NearestMipMapLinearFilter,
 	Raycaster,
 	ShaderMaterial,
-	Texture,
-	Vector3
+	Texture
 } from "three";
 import {RevalidatingFileLoader} from "../util/RevalidatingFileLoader";
 import {alert, dispatchEvent, getPixel, hashTile, stringToImage, vecArrToObj} from "../util/Utils";
@@ -87,6 +86,8 @@ export class Map {
 		});
 
 		this.raycaster = new Raycaster();
+		this.raycaster.ray.direction.set(0, -1, 0);
+		this.raycaster.layers.enableAll();
 
 		/** @type {ShaderMaterial[]} */
 		this.hiresMaterial = null;
@@ -444,20 +445,20 @@ export class Map {
 	terrainHeightAt(x, z) {
 		if (!this.isLoaded) return false;
 
-		this.raycaster.set(
-			new Vector3(x, 300, z), // ray-start
-			new Vector3(0, -1, 0) // ray-direction
-		);
-		this.raycaster.near = 1;
-		this.raycaster.far = 300;
-		this.raycaster.layers.enableAll();
-
 		let hiresTileHash = hashTile(Math.floor((x - this.data.hires.translate.x) / this.data.hires.tileSize.x), Math.floor((z - this.data.hires.translate.z) / this.data.hires.tileSize.z));
 		let tile = this.hiresTileManager.tiles.get(hiresTileHash);
 
 		if (tile?.model) {
 			try {
-				let intersects = this.raycaster.intersectObjects([tile.model]);
+				const model = tile.model;
+				if (!model.geometry.boundingBox) model.geometry.computeBoundingBox();
+				// The renderer shifts distant tiles towards the origin. Use this
+				// mesh's current transform, even if it hasn't rendered yet.
+				const origin = this.raycaster.ray.origin.setFromMatrixPosition(model.matrixWorld);
+				origin.x += x - model.position.x;
+				origin.y += model.geometry.boundingBox.max.y + 1;
+				origin.z += z - model.position.z;
+				const intersects = this.raycaster.intersectObject(model);
 				if (intersects.length > 0) {
 					return intersects[0].point.y;
 				}
@@ -483,16 +484,15 @@ export class Map {
 			const texture = tile.model.material.uniforms?.textureImage?.value?.image;
 			if (texture == null) continue;
 
-			const color = getPixel(texture, x - tileX * scaledTileSize.x, z - tileZ * scaledTileSize.z + this.data.lowres.tileSize.z + 1);
+			// Each texel covers 'scale' blocks. Height and light occupy the
+			// lower half of the texture, below the tile's color data.
+			const color = getPixel(texture,
+				(x - tileX * scaledTileSize.x) / scale,
+				(z - tileZ * scaledTileSize.z) / scale + texture.height / 2);
+			if (color[3] === 0) continue;
 
-			let heightUnsigned = color[1] * 256.0 + color[2];
-			if (heightUnsigned >= 32768.0) {
-				return -(65535.0 - heightUnsigned);
-			} else {
-				return heightUnsigned;
-			}
-
-
+			const height = color[1] * 256 + color[2];
+			return height >= 32768 ? height - 65536 : height;
 		}
 
 		return false;

@@ -296,7 +296,7 @@ export class MapViewer {
 							})) return;
 						}
 
-						if (parentRoot !== this.map.lowresTileManager[0].sceneParent) {
+						if (parentRoot !== this.map.lowresTileManager[0]?.sceneParent) {
 							covered = true;
 						}
 					}

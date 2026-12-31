@@ -57,6 +57,7 @@ Build the library, then open each HTML file in `tests/` directly in a WebGL 2 br
 - `markers.html` checks live HTML and POI refresh, label sorting, overlay cleanup and WebGL geometry counts.
 - `navigation.html` checks camera links, zoom limits, reset, compass and overlapping world changes with delayed live data.
 - `players.html` checks cross-world following, custom player image paths, canceled lookups and animation cleanup.
+- `terrain.html` checks height sampling across tile detail levels, negative heights, distant coordinates, free flight and picking.
 - `tiles.html` checks complete tile coverage, concurrent loading, indexed geometry, failed and canceled requests, cache refresh and zoom.
 - `viewport.html` checks a hidden mount, container resizing, display resolution, picking after scrolling, mouse dragging and touch controls.
 

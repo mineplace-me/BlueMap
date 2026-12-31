@@ -58,7 +58,7 @@ export class LowresTileLoader {
         this.geometry.deleteAttribute('normal');
         this.geometry.deleteAttribute('uv');
         this.geometry.rotateX(-Math.PI / 2);
-        this.geometry.translate(tileSettings.tileSize.x / 2 + 1, 0, tileSettings.tileSize.x / 2 + 1);
+        this.geometry.translate(tileSettings.tileSize.x / 2 + 1, 0, tileSettings.tileSize.z / 2 + 1);
     }
 
     dispose() {

@@ -61,7 +61,7 @@ varying float vDistance;
 float metaToHeight(vec4 meta) {
 	float heightUnsigned = meta.g * 65280.0 + meta.b * 255.0;
 	if (heightUnsigned >= 32768.0) {
-		return -(65535.0 - heightUnsigned);
+		return heightUnsigned - 65536.0;
 	} else {
 		return heightUnsigned;	
 	}
