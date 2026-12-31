@@ -39,6 +39,16 @@ window.runMapTest = async (description, test) => {
     return bytes;
   }
 
+  // Keep marker visibility and preferences independent of the browser profile.
+  const preferences = new Map();
+  Object.defineProperty(window, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: key => preferences.get(key) ?? null,
+      setItem(key, value) { preferences.set(key, String(value)); }
+    }
+  });
+
   const base = new URL("./", location.href).href;
   const unexpected = [];
   window.fetch = async request => {
@@ -52,14 +62,33 @@ window.runMapTest = async (description, test) => {
     return typeof value === "function" ? value(request) : new Response(JSON.stringify(value));
   };
 
+  const inSuite = window.parent !== window && location.search === "?suite";
+  let failure;
+  const recordError = event => {
+    failure ??= event.error ?? new Error(event.reason?.message ?? event.reason ?? event.message);
+  };
+  window.addEventListener("error", recordError);
+  window.addEventListener("unhandledrejection", recordError);
   try {
-    await test({ map: window.Bluemap, root: document.querySelector("#map-container"), data, check, tick, triangle });
+    try {
+      await test({ map: window.Bluemap, root: document.querySelector("#map-container"), data, check, tick, triangle });
+    } finally {
+      window.Bluemap?.dispose();
+    }
+    // Let pending rejections and cleanup callbacks reach the browser.
+    await new Promise(resolve => setTimeout(resolve, 0));
     check(!unexpected.length, "Unexpected requests " + unexpected.join(", "));
-    status.textContent = "PASS — " + description;
   } catch (error) {
-    status.textContent = "FAIL — " + error.message;
-    throw error;
+    failure ??= error instanceof Error ? error : new Error(String(error));
   } finally {
-    window.Bluemap.dispose();
+    window.removeEventListener("error", recordError);
+    window.removeEventListener("unhandledrejection", recordError);
+  }
+
+  status.textContent = failure ? "FAIL — " + (failure.message ?? failure) : "PASS — " + description;
+  if (inSuite) {
+    window.parent.postMessage({ type: "bluemap-test-result", result: status.textContent }, "*");
+  } else if (failure) {
+    throw failure;
   }
 };

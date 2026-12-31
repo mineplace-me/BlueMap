@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BlueMap browser tests</title>
+<style>
+  body { font: 1rem/1.5 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.5rem; }
+  iframe { display: block; border: 1px solid #aaa; width: 100%; height: 24rem; }
+  li { margin-block: 0.4rem; }
+  a { display: inline-block; min-width: 7rem; }
+  [data-pass="true"] { color: #126634; }
+  [data-pass="false"] { color: #a61723; }
+</style>
+<h1>BlueMap browser tests</h1>
+<p id="status" role="status">Starting…</p>
+<div id="test"></div>
+<ol id="results"></ol>
+<script type="module">
+  const tests = [
+    "lifecycle", "input", "loading", "markers", "menu", "navigation",
+    "players", "storage", "terrain", "tiles", "viewport"
+  ];
+  const status = document.querySelector("#status");
+  const results = document.querySelector("#results");
+
+  // Local files can have opaque origins. Accept results only from the
+  // current frame and release its browser context before opening the next.
+  function run(name) {
+    return new Promise(resolve => {
+      const frame = document.createElement("iframe");
+      frame.title = name + " test";
+      const timer = setTimeout(() => finish("FAIL — timed out"), 30000);
+      function finish(result) {
+        clearTimeout(timer);
+        window.removeEventListener("message", receive);
+        frame.remove();
+        resolve(result);
+      }
+      function receive(event) {
+        if (event.source !== frame.contentWindow || event.data?.type !== "bluemap-test-result") return;
+        finish(event.data.result);
+      }
+      window.addEventListener("message", receive);
+      frame.src = name + ".html?suite";
+      document.querySelector("#test").append(frame);
+    });
+  }
+
+  let passed = 0;
+  for (const [index, name] of tests.entries()) {
+    status.textContent = "Running " + name + " (" + (index + 1) + " of " + tests.length + ")";
+    const result = await run(name);
+    const row = document.createElement("li");
+    const link = document.createElement("a");
+    link.href = name + ".html";
+    link.textContent = name;
+    row.append(link, " ", result);
+    const success = result.startsWith("PASS");
+    row.dataset.pass = success;
+    if (success) ++passed;
+    results.append(row);
+  }
+  status.textContent = (passed === tests.length ? "PASS" : "FAIL") + " — " + passed + " of " + tests.length + " tests passed";
+</script>

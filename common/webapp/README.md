@@ -56,7 +56,7 @@ At startup, BlueMap tries the linked world first, then the remaining configured 
 
 ### Browser regression tests
 
-Build the library, then open each HTML file in `tests/` directly in a WebGL 2 browser. Each page runs against the production UMD bundle, uses a synthetic world and displays a PASS or FAIL message. No server or live map is needed.
+Build the library, then open [tests/index.html](tests/index.html) directly in a WebGL 2 browser. The suite opens one test at a time and links to each standalone page for reruns. Keep the tab visible so animation frames can run. The tests use the production UMD bundle and synthetic worlds. No server, live map or extra test dependency is needed.
 
 - `lifecycle.html` checks geometry loading, marker updates, keyboard handling, host removal, replacement, repeated disposal and cancellation.
 - `input.html` checks host form editing, incomplete coordinates, switching views with controls held, touch cancellation and pointer lock fallbacks.
