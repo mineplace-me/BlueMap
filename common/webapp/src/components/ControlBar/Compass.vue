@@ -13,8 +13,6 @@
   import {animate, EasingFunctions} from "../../js/util/Utils";
   import SvgButton from "./SvgButton.vue";
 
-  let animation;
-
   export default {
     name: "Compass",
     components: {SvgButton},
@@ -32,10 +30,12 @@
       action(evt) {
         evt.preventDefault();
 
-        if (animation) animation.cancel();
+        const app = this.$bluemap;
+        if (!app.mapViewer.controlsManager.controls) return;
+        app.viewAnimation?.cancel();
 
-        let startRotation = this.controls.rotation;
-        animation = animate(t => {
+        const startRotation = this.controls.rotation;
+        app.viewAnimation = animate(t => {
           this.controls.rotation = startRotation * (1-EasingFunctions.easeOutQuad(t));
         }, 300);
       }

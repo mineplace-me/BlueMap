@@ -54,6 +54,7 @@ Build the library, then open each HTML file in `tests/` directly in a WebGL 2 br
 
 - `lifecycle.html` checks geometry loading, marker updates, keyboard handling, host removal, replacement, repeated disposal and cancellation.
 - `input.html` checks host form editing, incomplete coordinates, switching views with controls held, touch cancellation and pointer lock fallbacks.
+- `navigation.html` checks camera links, zoom limits, reset, compass and overlapping world changes with delayed live data.
 - `viewport.html` checks a hidden mount, container resizing, display resolution, picking after scrolling, mouse dragging and touch controls.
 
 ### Compile and Hot-Reload for Development

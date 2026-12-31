@@ -1,0 +1,101 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BlueMap camera navigation test</title>
+<link rel="stylesheet" href="../dist/bluemap.css">
+<style>#map-container { width: 480px; height: 300px; }</style>
+<div id="map-container"></div>
+<div id="map-ui"></div>
+<pre id="status">Testing…</pre>
+<script src="../dist/bluemap.umd.js"></script>
+<script src="fixture.js"></script>
+<script type="module">
+  await runMapTest("camera links, view changes and overlapping navigation", async ({ map, data, check, tick }) => {
+    Object.assign(data["settings.json"], {
+      maps: ["world", "other", "region:preview"], minZoomDistance: 12, maxZoomDistance: 2000,
+      startLocation: "world:11:70:-16:0:1:1.2:0:0:free"
+    });
+    data["maps/other/settings.json"] = { lowres: { lodCount: 1 }, flatView: true, startPos: [3, 4] };
+    data["maps/other/textures.json"] = [];
+    data["maps/other/live/players.json"] = { players: [] };
+    data["maps/other/live/markers.json"] = {};
+    for (const file of ["settings.json", "textures.json", "live/players.json", "live/markers.json"]) {
+      data["maps/region:preview/" + file] = data["maps/world/" + file];
+    }
+    history.replaceState({ host: true }, "", "#");
+    await map.load("#map-ui");
+    const app = window.bluemap;
+    const viewer = app.mapViewer;
+    const cm = viewer.controlsManager;
+    const bridge = window.BlueMapBridge;
+    const navigate = hash => {
+      history.replaceState(history.state, "", "#" + hash);
+      return app.loadPageAddress();
+    };
+    const position = (x, y, z) => cm.position.x === x && cm.position.y === y && cm.position.z === z;
+    check(bridge.getMode() === "free" && position(11, 70, -16), "Configured start location was lost");
+
+    for (const invalid of [
+      "missing:1:2:3:30:0:0:0:1:flat",
+      "bad%encoding",
+      "world:NaN:2:3:30:0:0:0:1:flat",
+      "world:4oops:2:3:30:0:0:0:1:flat",
+      "world:1::3:30:0:0:0:1:flat",
+      "world:1:2:3:30:Infinity:0:0:1:flat",
+      "world:1:2:3:-1:0:0:0:1:flat",
+      "world:1:2:3:30:0:0:0:1:unknown",
+      "other:1:2:3:30:0:0:0:0:perspective"
+    ]) {
+      check(!await navigate(invalid), "Accepted invalid location " + invalid);
+      check(cm.controls === app.freeFlightControls && position(11, 70, -16) && viewer.map.data.id === "world",
+        "Invalid link changed the camera or disabled controls");
+    }
+
+    bridge.setFreeFlight(0, 0);
+    check(cm.position.y === 0 && location.hash.endsWith(":free"), "Explicit sea-level height was lost");
+    bridge.setFlatView(0);
+    check(cm.ortho === 1 && cm.distance === 12 && location.hash.endsWith(":flat"), "Flat mode link or minimum zoom incorrect");
+    bridge.setPerspectiveView(0, 800);
+    check(cm.position.y === 0 && location.hash.endsWith(":perspective"), "Perspective transition extrapolated below terrain");
+    bridge.setFreeFlight(1, 80);
+    app.resetCamera();
+    await tick();
+    await tick();
+    check(cm.controls === app.mapControls && cm.distance === 1500 && cm.ortho === 0, "An old transition overwrote reset");
+
+    // Render the selected camera as soon as the map is available. A slow marker
+    // response for the first link must not overwrite a newer link on this map.
+    let release, requested;
+    const started = new Promise(resolve => { requested = resolve; });
+    data["maps/other/live/markers.json"] = () => new Promise(resolve => {
+      release = () => resolve(new Response("{}"));
+      requested();
+    });
+    const first = navigate("other:100:0:200:80:0:0:0:1:flat");
+    await started;
+    check(position(100, 0, 200) && cm.distance === 80, "Camera was blocked by the marker request");
+    check(await navigate("other:500:0:600:120:0:0:0:1:flat"), "Second link failed");
+    release();
+    await first;
+    check(position(500, 0, 600) && cm.distance === 120 && cm.ortho === 1, "Stale link overrode the latest camera");
+    check(viewer.data.loadedCenter.x === 500 && viewer.data.loadedCenter.y === 600, "Loaded tiles around the previous location");
+
+    check(await navigate("world"), "World-only link failed");
+    check(await navigate("world:-25:12:7:4000:0.25:0.4:0:0:perspective"), "Valid perspective link failed");
+    check(position(-25, 12, 7) && cm.distance === 2000 && cm.rotation === 0.25, "View limits not applied to link");
+    document.querySelector(".compass").click();
+    await navigate("world:10:70:30:100:1:0.4:0:0:perspective");
+    await tick();
+    check(cm.rotation === 1, "Compass animation changed the new location");
+    const rotation = viewer.camera.quaternion.clone();
+    await navigate("world:10:70:30:100:1:0.4:0.3:0:perspective");
+    cm.updateCamera();
+    check(Math.abs(rotation.angleTo(viewer.camera.quaternion) - 0.3) < 0.0001, "Camera ignored tilt");
+
+    bridge.setFreeFlight(-1, -25);
+    check(cm.controls === app.freeFlightControls && cm.position.y === -25, "Invalid transition stranded controls");
+    check(await navigate("region%3Apreview:1:2:3:10:1000000000000:0:0:1:flat"), "Encoded world link failed");
+    cm.updateCamera();
+    check(Math.abs(cm.rotation) <= Math.PI && location.hash.startsWith("#region%3Apreview:"), "World or heading did not round trip");
+    check(history.state.host, "Map replaced the host's history state");
+  });
+</script>

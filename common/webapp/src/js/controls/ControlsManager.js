@@ -93,16 +93,16 @@ export class ControlsManager {
 		let valueChanged = this.isValueChanged();
 
 		if (valueChanged) {
+			// Keep rotation in (-π, π] in constant time, even for a large shared heading.
+			if (this.rotation > Math.PI || this.rotation <= -Math.PI) {
+				this.rotation = Math.PI - MathUtils.euclideanModulo(Math.PI - this.rotation, 2 * Math.PI);
+			}
 			this.resetValueChanged();
-
-			// wrap rotation
-			while (this.rotation >= Math.PI) this.rotation -= Math.PI * 2;
-			while (this.rotation <= -Math.PI) this.rotation += Math.PI * 2;
 
 			// prevent problems with the rotation when the angle is 0 (top-down) or distance is 0 (first-person)
 			let rotatableAngle = this.angle;
 			if (Math.abs(rotatableAngle) <= 0.0001) rotatableAngle = 0.0001;
-			else if (Math.abs(rotatableAngle) - Math.PI <= 0.0001) rotatableAngle = rotatableAngle - 0.0001;
+			else if (Math.abs(rotatableAngle - Math.PI) <= 0.0001) rotatableAngle = Math.PI - 0.0001;
 			let rotatableDistance = this.distance;
 			if (Math.abs(rotatableDistance) <= 0.0001) rotatableDistance = 0.0001;
 
@@ -121,7 +121,7 @@ export class ControlsManager {
 			this.camera.rotation.set(0, 0, 0);
 			this.camera.position.copy(this.position).sub(rotationVector);
 			this.camera.lookAt(this.position);
-			this.camera.rotateZ(this.tilt + rotatableAngle < 0 ? Math.PI : 0);
+			this.camera.rotateZ(this.tilt + (rotatableAngle < 0 ? Math.PI : 0));
 
 			// optimize far/near planes
 			if (this.ortho <= 0) {

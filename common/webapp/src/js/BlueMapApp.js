@@ -209,8 +209,6 @@ export class BlueMapApp {
             if (!await this.loadPageAddress()) {
                 if (this.disposed) return;
                 if (this.maps.length > 0) await this.switchMap(this.maps[0].data.id);
-                if (this.disposed) return;
-                this.resetCamera();
             }
         } catch (e) {
             if (!this.disposed) console.error("Failed to load map!", e);
@@ -302,9 +300,10 @@ export class BlueMapApp {
     /**
      * @param mapId {String}
      * @param resetCamera {boolean}
+     * @param location {object|null} Initial camera from a shared map link
      * @returns {Promise<void>}
      */
-    async switchMap(mapId, resetCamera = true) {
+    async switchMap(mapId, resetCamera = true, location = null) {
         if (this.disposed) return;
         let map = this.mapsMap.get(mapId);
         if (!map) return Promise.reject(`There is no map with the id "${mapId}" loaded!`);
@@ -313,13 +312,13 @@ export class BlueMapApp {
         if (this.playerMarkerManager) this.playerMarkerManager.dispose();
         if (this.markerFileManager) this.markerFileManager.dispose();
 
-        await this.mapViewer.switchMap(map)
+        await this.mapViewer.switchMap(map);
         if (this.disposed || this.mapRequest !== request || this.mapViewer.map !== map) return;
 
-        if (resetCamera || !this.mapViewer.map.hasView(this.appState.controls.state))
-            this.resetCamera();
-
-        this.updatePageAddress();
+        // A slow live-data request must never apply an older camera after a later link.
+        if (location && map.hasView(location.mode)) this.applyLocation(location);
+        else if (resetCamera || !map.hasView(this.appState.controls.state)) this.resetCamera();
+        else this.updatePageAddress();
 
         await Promise.all([
             this.initPlayerMarkerManager(),
@@ -327,18 +326,22 @@ export class BlueMapApp {
         ]);
     }
 
-    resetCamera() {
-        let map = this.mapViewer.map;
-        let controls = this.mapViewer.controlsManager;
+    clampDistance(distance) {
+        return MathUtils.clamp(distance, this.mapControls.minDistance, this.mapControls.maxDistance);
+    }
 
-        if (map) {
-            controls.position.set(map.data.startPos.x, 0, map.data.startPos.z);
-            controls.distance = 1500;
-            controls.angle = 0;
-            controls.rotation = 0;
-            controls.tilt = 0;
-            controls.ortho = 0;
-        }
+    resetCamera() {
+        const map = this.mapViewer.map;
+        if (!map) return;
+        this.viewAnimation?.cancel();
+
+        const controls = this.mapViewer.controlsManager;
+        controls.position.set(map.data.startPos.x, 0, map.data.startPos.z);
+        controls.distance = this.clampDistance(1500);
+        controls.angle = 0;
+        controls.rotation = 0;
+        controls.tilt = 0;
+        controls.ortho = 0;
 
         controls.controls = this.mapControls;
         this.appState.controls.state = "perspective";
@@ -520,12 +523,13 @@ export class BlueMapApp {
 
         let cm = this.mapViewer.controlsManager;
         cm.controls = null;
+        this.appState.controls.state = "perspective";
 
         let startDistance = cm.distance;
-        let targetDistance = Math.max(5, minDistance, startDistance);
+        let targetDistance = this.clampDistance(Math.max(5, Number(minDistance) || 0, startDistance));
 
         let startY = cm.position.y;
-        let targetY = MathUtils.lerp(this.mapViewer.map.terrainHeightAt(cm.position.x, cm.position.z) + 3, 0, targetDistance / 500);
+        let targetY = MathUtils.lerp(this.mapViewer.map.terrainHeightAt(cm.position.x, cm.position.z) + 3, 0, Math.min(targetDistance / 500, 1));
 
         let startAngle = cm.angle;
         let targetAngle = Math.min(Math.PI / 2, startAngle, MapControls.getMaxPerspectiveAngleForDistance(targetDistance));
@@ -547,8 +551,6 @@ export class BlueMapApp {
                 this.updatePageAddress();
             }
         });
-
-        this.appState.controls.state = "perspective";
     }
 
     setFlatView(transition = 0, minDistance = 5) {
@@ -558,9 +560,10 @@ export class BlueMapApp {
 
         let cm = this.mapViewer.controlsManager;
         cm.controls = null;
+        this.appState.controls.state = "flat";
 
         let startDistance = cm.distance;
-        let targetDistance = Math.max(5, minDistance, startDistance);
+        let targetDistance = this.clampDistance(Math.max(5, Number(minDistance) || 0, startDistance));
 
         let startRotation = cm.rotation;
         let startAngle = cm.angle;
@@ -581,8 +584,6 @@ export class BlueMapApp {
                 this.updatePageAddress();
             }
         });
-
-        this.appState.controls.state = "flat";
     }
 
     setFreeFlight(transition = 0, targetY = undefined) {
@@ -592,11 +593,15 @@ export class BlueMapApp {
 
         let cm = this.mapViewer.controlsManager;
         cm.controls = null;
+        this.appState.controls.state = "free";
 
         let startDistance = cm.distance;
 
         let startY = cm.position.y;
-        if (!targetY) targetY = this.mapViewer.map.terrainHeightAt(cm.position.x, cm.position.z) + 3 || startY;
+        if (!Number.isFinite(targetY)) {
+            const ground = this.mapViewer.map.terrainHeightAt(cm.position.x, cm.position.z);
+            targetY = ground === false ? startY : ground + 3;
+        }
 
         let startAngle = cm.angle;
         let targetAngle = Math.PI / 2;
@@ -617,8 +622,6 @@ export class BlueMapApp {
                 this.updatePageAddress();
             }
         });
-
-        this.appState.controls.state = "free";
     }
 
     setChunkBorders(chunkBorders) {
@@ -784,7 +787,7 @@ export class BlueMapApp {
         let hash = "#";
 
         if (this.mapViewer.map) {
-            hash += this.mapViewer.map.data.id;
+            hash += encodeURIComponent(this.mapViewer.map.data.id);
 
             let controls = this.mapViewer.controlsManager;
             hash += ":" + round(controls.position.x, 0);
@@ -802,54 +805,56 @@ export class BlueMapApp {
     }
 
     loadPageAddress = async () => {
-        let hash = window.location.hash?.substring(1) || this.settings.startLocation || "";
-        let values = hash.split(":");
+        const hash = window.location.hash.substring(1) || this.settings.startLocation || "";
+        const values = hash.split(":");
+        if (values.length !== 1 && values.length !== 10) return false;
 
-        // only world is provided
-        if (values.length === 1 && (!this.mapViewer.map || this.mapViewer.map.data.id !== values[0])) {
+        let map;
+        try {
+            map = this.mapsMap.get(decodeURIComponent(values[0]));
+        } catch {
+            return false;
+        }
+        if (!map) return false;
+
+        // Validate the entire link before switching worlds or stopping active controls.
+        let location = null;
+        if (values.length === 10) {
+            const mode = values[9];
+            if (!map.hasView(mode)) return false;
+            const numbers = values.slice(1, 9).map(v => v.trim() ? Number(v) : NaN);
+            if (numbers.some(v => !Number.isFinite(v) || Math.abs(v) > Number.MAX_SAFE_INTEGER)) return false;
+            const [x, y, z, distance, rotation, angle, tilt, ortho] = numbers;
+            if (distance < 0 || ortho < 0 || ortho > 1) return false;
+            location = { mode, x, y, z, distance, rotation, angle, tilt };
+        }
+
+        if (this.mapViewer.map !== map || !map.isLoaded) {
             try {
-                await this.switchMap(values[0]);
-            } catch (e) {
+                await this.switchMap(map.data.id, true, location);
+                return !this.disposed && this.mapViewer.map === map && map.isLoaded;
+            } catch {
                 return false;
             }
-
-            return true;
         }
+        if (location) this.applyLocation(location);
+        return true;
+    }
 
-        // load full location
-        if (values.length !== 10) return false;
-
-        let controls = this.mapViewer.controlsManager;
-        controls.controls = null;
-
-        if (!this.mapViewer.map || this.mapViewer.map.data.id !== values[0]) {
-            try {
-                await this.switchMap(values[0]);
-            } catch (e) {
-                return false;
-            }
-        }
-
-        if (this.disposed || this.mapViewer.map?.data.id !== values[0]) return false;
-        switch (values[9]) {
-            case "flat" : this.setFlatView(0); break;
-            case "free" : this.setFreeFlight(0, controls.position.y); break;
-            default : this.setPerspectiveView(0); break;
-        }
-
-        controls.position.x = parseFloat(values[1]);
-        controls.position.y = parseFloat(values[2]);
-        controls.position.z = parseFloat(values[3]);
-        controls.distance = parseFloat(values[4]);
-        controls.rotation = parseFloat(values[5]);
-        controls.angle = parseFloat(values[6]);
-        controls.tilt = parseFloat(values[7]);
-        controls.ortho = parseFloat(values[8]);
+    applyLocation({ mode, x, y, z, distance, rotation, angle, tilt }) {
+        this.viewAnimation?.cancel();
+        const controls = this.mapViewer.controlsManager;
+        controls.controls = mode === "free" ? this.freeFlightControls : this.mapControls;
+        this.appState.controls.state = mode;
+        controls.position.set(x, y, z);
+        controls.distance = mode === "free" ? 0 : this.clampDistance(distance);
+        controls.rotation = rotation;
+        controls.angle = mode === "flat" ? 0 : MathUtils.clamp(angle, 0, mode === "free" ? Math.PI : Math.PI / 2);
+        controls.tilt = tilt;
+        controls.ortho = mode === "flat" ? 1 : 0;
 
         this.updatePageAddress();
-        this.mapViewer.updateLoadedMapArea();
-
-        return true;
+        this.mapViewer.loadMapArea(x, z);
     }
 
     mapInteraction = event => {
@@ -860,7 +865,7 @@ export class BlueMapApp {
             if (!pos) return;
 
             let startDistance = cm.distance;
-            let targetDistance = Math.max(startDistance * 0.25, 5);
+            let targetDistance = this.clampDistance(startDistance * 0.25);
 
             let startX = cm.position.x;
             let targetX = pos.x;

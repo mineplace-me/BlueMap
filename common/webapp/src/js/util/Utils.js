@@ -170,6 +170,9 @@ export const htmlToElements = html => {
  * @returns {{cancel: function()}} the animation object
  */
 export const animate = function (animationFrame, durationMs = 1000, postAnimation = null) {
+    durationMs = Number(durationMs);
+    if (!Number.isFinite(durationMs) || durationMs < 0) durationMs = 0;
+
     let animation = {
         animationStart: -1,
         lastFrame: -1,
