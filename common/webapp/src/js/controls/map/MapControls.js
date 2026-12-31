@@ -28,7 +28,7 @@ import {MouseZoomControls} from "./mouse/MouseZoomControls";
 import {MouseRotateControls} from "./mouse/MouseRotateControls";
 import {MouseAngleControls} from "./mouse/MouseAngleControls";
 import {MathUtils, Vector2, Vector3} from "three";
-import {DIRECTION_ALL, DIRECTION_VERTICAL, Manager, Pan, Pinch, Rotate, Tap} from "hammerjs";
+import {DIRECTION_ALL, DIRECTION_NONE, DIRECTION_VERTICAL, Manager, Pan, Pinch, Rotate, Tap} from "hammerjs";
 import {softClamp} from "../../util/Utils";
 import {MapHeightControls} from "./MapHeightControls";
 import {KeyMoveControls} from "./keyboard/KeyMoveControls";
@@ -226,7 +226,9 @@ export class MapControls {
 
     initializeHammer() {
         let touchTap = new Tap({ event: 'tap', pointers: 1, taps: 1, threshold: 5 });
-        let touchMove = new Pan({ event: 'move', pointers: 1, direction: DIRECTION_ALL, threshold: 0 });
+        // A quick drag can finish before Hammer computes its direction.
+        // The zero threshold still requires a nonzero movement.
+        const touchMove = new Pan({ event: 'move', pointers: 1, direction: DIRECTION_ALL | DIRECTION_NONE, threshold: 0 });
         let touchTilt =  new Pan({ event: 'tilt', pointers: 2, direction: DIRECTION_VERTICAL, threshold: 0 });
         let touchRotate = new Rotate({ event: 'rotate', pointers: 2, threshold: 0 });
         let touchZoom = new Pinch({ event: 'zoom', pointers: 2, threshold: 0 });

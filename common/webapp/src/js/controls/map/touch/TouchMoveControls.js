@@ -104,7 +104,10 @@ export class TouchMoveControls {
         if (evt.pointerType === "mouse") return;
 
         this.moving = true;
-        this.deltaPosition.set(0, 0);
+        // Hammer recognizes the pan on the first movement. Its accumulated
+        // delta also includes earlier gestures if a second pointer was used.
+        if (evt.maxPointers === 1) this.deltaPosition.set(-evt.deltaX, -evt.deltaY);
+        else this.deltaPosition.set(0, 0);
         this.lastPosition.set(evt.center.x, evt.center.y);
     }
 

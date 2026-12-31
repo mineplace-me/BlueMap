@@ -24,7 +24,7 @@
  */
 
 import {MathUtils, Vector2, Vector3} from "three";
-import {Manager, Pan, DIRECTION_ALL} from "hammerjs";
+import {Manager, Pan, DIRECTION_ALL, DIRECTION_NONE} from "hammerjs";
 import {alert} from "../../util/Utils";
 import {KeyMoveControls} from "./keyboard/KeyMoveControls";
 import {MouseRotateControls} from "./mouse/MouseRotateControls";
@@ -146,7 +146,9 @@ export class FreeFlightControls {
     }
 
     initializeHammer() {
-        let touchMove = new Pan({ event: 'move', pointers: 1, direction: DIRECTION_ALL, threshold: 0 });
+        // A quick drag can finish before Hammer computes its direction.
+        // The zero threshold still requires a nonzero movement.
+        const touchMove = new Pan({ event: 'move', pointers: 1, direction: DIRECTION_ALL | DIRECTION_NONE, threshold: 0 });
         this.hammer.add(touchMove);
     }
 

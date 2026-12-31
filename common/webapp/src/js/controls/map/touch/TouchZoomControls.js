@@ -81,6 +81,7 @@ export class TouchZoomControls {
     onTouchDown = evt => {
         this.moving = true;
         this.lastZoom = 1;
+        if (evt) this.onTouchMove(evt);
     }
 
     /**

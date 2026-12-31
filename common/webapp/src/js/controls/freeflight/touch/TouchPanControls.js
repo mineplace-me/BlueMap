@@ -79,8 +79,8 @@ export class TouchPanControls {
         let smoothing = this.stiffness / (16.666 / delta);
         smoothing = MathUtils.clamp(smoothing, 0, 1);
 
-        this.manager.rotation += this.deltaPosition.x * this.speed * scale * this.stiffness;
-        this.manager.angle -= this.deltaPosition.y * this.speed * scale * this.stiffness;
+        this.manager.rotation += this.deltaPosition.x * this.speed * scale * smoothing;
+        this.manager.angle -= this.deltaPosition.y * this.speed * scale * smoothing;
 
         this.deltaPosition.multiplyScalar(1 - smoothing);
         if (this.deltaPosition.lengthSq() < 0.0001) {
@@ -101,7 +101,10 @@ export class TouchPanControls {
         if (evt.pointerType === "mouse") return;
 
         this.moving = true;
-        this.deltaPosition.set(0, 0);
+        // Hammer recognizes the pan on the first movement. Its accumulated
+        // delta also includes earlier gestures if a second pointer was used.
+        if (evt.maxPointers === 1) this.deltaPosition.set(-evt.deltaX, -evt.deltaY);
+        else this.deltaPosition.set(0, 0);
         this.lastPosition.set(evt.center.x, evt.center.y);
     }
 

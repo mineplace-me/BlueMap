@@ -70,6 +70,41 @@
     const expected = controls.distance * app.mapControls.mouseMove.speed / 10;
     check(Math.abs(controls.position.x - origin.x - expected) < 0.001, "Drag used stale dimensions");
 
+    // Hammer emits a start and an end, with no intermediate move event,
+    // when the browser coalesces a short gesture into one pointer update.
+    function touch(type, pointerId, dx, dy = 0) {
+      canvas.dispatchEvent(new PointerEvent("pointer" + type, {
+        pointerId, pointerType: "touch", bubbles: true, cancelable: true,
+        clientX: center.x + dx, clientY: center.y + dy, buttons: type === "up" ? 0 : 1
+      }));
+    }
+    const startX = controls.position.x;
+    touch("down", 1, 0);
+    touch("move", 1, -15);
+    touch("up", 1, -15);
+    app.mapControls.touchMove.update(100);
+    check(Math.abs(controls.position.x - startX - expected) < 0.001, "One-event touch pan was lost");
+
+    controls.distance = 500;
+    touch("down", 1, -30);
+    touch("down", 2, 30);
+    touch("move", 1, -30, -15);
+    touch("move", 2, 30, -15);
+    touch("up", 1, -30, -15);
+    touch("up", 2, 30, -15);
+    app.mapControls.touchAngle.update(100);
+    app.mapControls.touchZoom.update();
+    check(Math.abs(controls.angle - app.mapControls.touchAngle.speed / 10) < 0.001,
+      "Two-finger tilt dropped the first movement");
+    check(Math.abs(controls.distance - 500) < 0.001, "Tilting also changed zoom");
+    touch("down", 1, -30);
+    touch("down", 2, 30);
+    touch("move", 1, -60);
+    touch("up", 1, -60);
+    touch("up", 2, 30);
+    app.mapControls.touchZoom.update();
+    check(Math.abs(controls.distance - 500 / 1.5) < 0.001, "One-event pinch was lost");
+
     bridge.setFreeFlight(0, 42);
     const rotation = controls.rotation;
     const pan = app.freeFlightControls.touchPan;
@@ -79,6 +114,17 @@
     pan.update(16.666);
     check(Math.abs(controls.rotation - rotation - pan.speed * pan.stiffness / 10) < 0.001,
       "Free flight used stale touch dimensions");
+    for (const frame of [8.333, 16.666, 33.332, 50]) {
+      controls.rotation = 0;
+      controls.angle = Math.PI / 2;
+      touch("down", 1, 0);
+      touch("move", 1, -15, -12);
+      touch("up", 1, -15, -12);
+      for (let i = 0; i < 180; i++) pan.update(frame);
+      check(Math.abs(controls.rotation - pan.speed / 10) < 0.001 &&
+        Math.abs(controls.angle - (Math.PI / 2 - pan.speed * 12 / rect.height)) < 0.001,
+        "Free flight swipe depended on frame time " + frame);
+    }
     dispose();
     root.style.width = "500px";
     await layout();

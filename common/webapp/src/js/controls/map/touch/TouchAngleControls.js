@@ -98,7 +98,9 @@ export class TouchAngleControls {
      */
     onTouchDown = evt => {
         this.moving = true;
-        this.deltaAngle = 0;
+        // Distance and angle start at the two-finger center. Hammer's
+        // deltaY can also include a preceding one-finger pan.
+        this.deltaAngle = -(evt.distance ?? 0) * Math.sin(MathUtils.degToRad(evt.angle ?? 0));
         this.lastY = evt.center.y;
     }
 
