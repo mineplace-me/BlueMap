@@ -28,7 +28,7 @@ import {MapControls} from "./controls/map/MapControls";
 import {FreeFlightControls} from "./controls/freeflight/FreeFlightControls";
 import {MathUtils, Vector3} from "three";
 import {Map as BlueMapMap} from "./map/Map";
-import {alert, animate, EasingFunctions} from "./util/Utils";
+import {alert, animate, dispatchEvent, EasingFunctions} from "./util/Utils";
 import {MainMenu} from "./MainMenu";
 import {PopupMarker} from "./PopupMarker";
 import {MarkerSet} from "./markers/MarkerSet";
@@ -168,6 +168,7 @@ export class BlueMapApp {
         this.maps = [];
         this.appState.maps.splice(0, this.appState.maps.length);
         this.mapsMap.clear();
+        this.failedSwitch = null;
 
         // load settings
         await this.getSettings();
@@ -204,14 +205,22 @@ export class BlueMapApp {
             this.appState.maps.push(map.data);
         }
 
-        // switch to map
-        try {
-            if (!await this.loadPageAddress()) {
-                if (this.disposed) return;
-                if (this.maps.length > 0) await this.switchMap(this.maps[0].data.id);
+        // Try each configured world at most once. If none is available, let
+        // the user retry their original destination, including its camera.
+        if (!await this.loadPageAddress() && !this.mapViewer.map && !this.disposed) {
+            let preferred = this.failedSwitch;
+            for (const map of this.maps) {
+                if (map.data.id === preferred?.mapId) continue;
+                try {
+                    await this.switchMap(map.data.id);
+                    break;
+                } catch (error) {
+                    if (this.disposed) return;
+                    preferred ??= this.failedSwitch;
+                    alert(this.events, error, "warning");
+                }
             }
-        } catch (e) {
-            if (!this.disposed) console.error("Failed to load map!", e);
+            if (!this.mapViewer.map) this.failedSwitch = preferred;
         }
 
         if (this.disposed) return;
@@ -335,18 +344,38 @@ export class BlueMapApp {
         if (this.playerMarkerManager) this.playerMarkerManager.dispose();
         if (this.markerFileManager) this.markerFileManager.dispose();
 
-        await this.mapViewer.switchMap(map);
+        this.failedSwitch = null;
+        try {
+            await this.mapViewer.switchMap(map);
+        } catch (error) {
+            if (this.disposed || this.mapRequest !== request) return;
+            this.failedSwitch = { mapId, resetCamera, location };
+            this.viewAnimation?.cancel();
+            this.mapViewer.controlsManager.controls = null;
+            clearTimeout(this.hashUpdateTimeout);
+            throw error;
+        }
         if (this.disposed || this.mapRequest !== request || this.mapViewer.map !== map) return;
 
         // A slow live-data request must never apply an older camera after a later link.
         if (location && map.hasView(location.mode)) this.applyLocation(location);
         else if (resetCamera || !map.hasView(this.appState.controls.state)) this.resetCamera();
-        else this.updatePageAddress();
+        else {
+            // A retry after a failed refresh resumes the previous camera.
+            const manager = this.mapViewer.controlsManager;
+            if (!manager.controls) {
+                manager.controls = this.appState.controls.state === "free" ? this.freeFlightControls : this.mapControls;
+            }
+            this.updatePageAddress();
+        }
 
         await Promise.all([
             this.initPlayerMarkerManager(),
             this.initMarkerFileManager()
         ]);
+        if (!this.disposed && this.mapRequest === request) {
+            dispatchEvent(this.events, "bluemapMapReady", { map });
+        }
     }
 
     clampDistance(distance) {
@@ -418,6 +447,11 @@ export class BlueMapApp {
         if (!this.settings){
             let loaded = await this.loadSettings();
             if (this.disposed) return;
+            if (!loaded || typeof loaded !== "object" || Array.isArray(loaded) ||
+                (loaded.maps !== undefined && (!Array.isArray(loaded.maps) ||
+                    loaded.maps.some(id => typeof id !== "string" || !id)))) {
+                throw new Error("Check the map list in settings.json.");
+            }
             this.settings = {
                 version: "?",
                 useCookies: false,
@@ -458,7 +492,7 @@ export class BlueMapApp {
             loader.load("settings.json",
                 resolve,
                 () => {},
-                () => reject("Failed to load the settings.json!")
+                () => reject(new Error("Could not load settings.json. Check the map configuration and try again."))
             );
         });
     }
@@ -697,7 +731,10 @@ export class BlueMapApp {
         if (this.disposed) return;
         try {
             this.mapViewer.clearTileCache();
-            if (this.mapViewer.map) {
+            if (this.failedSwitch) {
+                const { mapId, resetCamera, location } = this.failedSwitch;
+                await this.switchMap(mapId, resetCamera, location);
+            } else if (this.mapViewer.map) {
                 await this.switchMap(this.mapViewer.map.data.id, false);
             }
             this.saveUserSettings();
@@ -867,7 +904,8 @@ export class BlueMapApp {
             try {
                 await this.switchMap(map.data.id, true, location);
                 return !this.disposed && this.mapViewer.map === map && map.isLoaded;
-            } catch {
+            } catch (error) {
+                if (!this.disposed) alert(this.events, error, "warning");
                 return false;
             }
         }

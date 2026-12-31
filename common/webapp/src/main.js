@@ -141,7 +141,13 @@ async function load(el, { signal } = {}) {
     if (lifetime.signal.aborted) return;
     await bluemap.load();
     if (lifetime.signal.aborted) return;
-    window.dispatchEvent(new CustomEvent('bluemap:ready'));
+    const ready = () => window.dispatchEvent(new CustomEvent('bluemap:ready'));
+    if (bluemap.mapViewer.data.mapState === "errored") {
+      // Keep the controls mounted for retry without announcing an unusable map.
+      container.addEventListener("bluemapMapReady", ready, { once: true, signal: lifetime.signal });
+    } else {
+      ready();
+    }
     return unmount;
   } catch (e) {
     if (lifetime.signal.aborted) return;
@@ -149,14 +155,14 @@ async function load(el, { signal } = {}) {
     console.error("Failed to load BlueMap webapp!", e);
     if (!container) return;
     container.innerHTML = `
-    <div id="bm-app-err" class="w-full h-full flex items-center justify-center">
-      <div>
-        <img src="assets/logo.png" alt="bluemap logo">
-        <div class="bm-app-err-main">Failed to load BlueMap webapp!</div>
-        <div class="bm-app-err-hint">Make sure you have <a href="https://get.webgl.org/webgl2/">WebGL2</a> enabled on your browser.</div>
+      <div id="bm-app-err" class="w-full h-full flex items-center justify-center" role="alert">
+        <div>
+          <div class="bm-app-err-main">BlueMap could not start.</div>
+          <div class="bm-app-err-hint"></div>
+        </div>
       </div>
-    </div>
-  `;
+    `;
+    container.querySelector(".bm-app-err-hint").textContent = e?.message ?? String(e);
   }
 }
 

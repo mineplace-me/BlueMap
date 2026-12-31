@@ -236,7 +236,7 @@ export class ControlsManager {
 			this._controls.stop();
 
 		this._controls = controls;
-		if (controls) this.data.controls = controls.data || null
+		this.data.controls = controls?.data ?? null;
 
 		if (this._controls && this._controls.start)
 			this._controls.start(this);

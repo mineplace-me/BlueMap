@@ -1,0 +1,133 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BlueMap startup and recovery test</title>
+<link rel="stylesheet" href="../dist/bluemap.css">
+<style>#map-container { width: 480px; height: 300px; }</style>
+<div id="map-container"></div>
+<div id="map-ui"></div>
+<pre id="status">Testing…</pre>
+<script src="../dist/bluemap.umd.js"></script>
+<script src="fixture.js"></script>
+<script type="module">
+  await runMapTest("startup errors, fallback worlds, live retry and refresh", async ({ map, root, data, check, tick }) => {
+    let ready = 0;
+    let readyPosition;
+    window.addEventListener("bluemap:ready", () => {
+      ++ready;
+      readyPosition = window.BlueMapBridge.getPosition();
+    });
+    const failed = () => new Response("{}", { status: 503 });
+    const ui = document.querySelector("#map-ui");
+    const arrow = () => window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowDown", cancelable: true }));
+    async function fatal(message) {
+      const result = await map.load(ui);
+      const error = root.querySelector("#bm-app-err[role=alert]");
+      check(!result && !ready && !window.bluemap && !window.BlueMapBridge && !ui.hasChildNodes(),
+        "Failed startup left a mounted application");
+      check(error?.textContent.includes(message) && !error.querySelector("img") && !root.querySelector("canvas"),
+        "Wrong initialization error for " + message);
+      check(message === "WebGL 2" || !error.textContent.includes("WebGL"), "Unrelated graphics advice");
+    }
+
+    // A WebGL failure needs a different message from a missing config file.
+    const context = HTMLCanvasElement.prototype.getContext;
+    try {
+      HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+        return type === "webgl2" ? null : context.call(this, type, ...args);
+      };
+      await fatal("WebGL 2");
+    } finally {
+      HTMLCanvasElement.prototype.getContext = context;
+    }
+    for (const path of ["lang/settings.conf", "settings.json"]) {
+      const file = data[path];
+      data[path] = failed;
+      await fatal(path);
+      data[path] = file;
+    }
+
+    const settings = data["settings.json"];
+    data["settings.json"] = { maps: "wrong type" };
+    await fatal("settings.json");
+    data["settings.json"] = settings;
+    data["settings.json"].maps.push("other");
+    data["maps/other/settings.json"] = { ...data["maps/world/settings.json"], skyLight: 0 };
+    data["maps/other/live/players.json"] = { players: [] };
+    data["maps/other/live/markers.json"] = {};
+    let attempts = 0;
+    for (const id of ["world", "other"]) data["maps/" + id + "/textures.json"] = () => {
+      ++attempts;
+      return failed();
+    };
+    history.replaceState({}, "", "#world:91:42:-28:0:0.25:0.6:0:0:free");
+    const dispose = await map.load(ui);
+    check(typeof dispose === "function" && ready === 0 && attempts === 2 && arrow(),
+      "Unavailable worlds claimed readiness, repeated requests or captured input");
+    const retry = ui.querySelector(".map-state-message button");
+    check(retry, "No way to retry a failed world");
+    const recovered = new Promise(resolve => window.addEventListener("bluemap:ready", resolve, { once: true }));
+    data["maps/world/textures.json"] = [];
+    retry.click();
+    await recovered;
+    check(ready === 1 && window.bluemap.mapViewer.map.data.id === "world" && window.BlueMapBridge.getMode() === "free",
+      "Retry did not restore the requested world");
+    check(readyPosition.x === 91 && readyPosition.y === 42 && readyPosition.z === -28,
+      "Ready event did not include the original camera");
+    dispose();
+
+    // A good world can still be used when the preferred one is unavailable.
+    data["maps/world/textures.json"] = failed;
+    data["maps/other/textures.json"] = [];
+    await map.load(ui);
+    const app = window.bluemap;
+    const viewer = app.mapViewer;
+    const cm = viewer.controlsManager;
+    const bridge = window.BlueMapBridge;
+    check(ready === 2 && viewer.map?.data.id === "other" && viewer.data.uniforms.sunlightStrength.value === 0,
+      "Fallback ignored an available world or its night lighting");
+
+    app.mainMenu.openPage("maps");
+    await tick();
+    const failedSwitch = new Promise(resolve => {
+      root.addEventListener("bluemapAlert", function handler(event) {
+        if (event.detail.level !== "error") return;
+        root.removeEventListener("bluemapAlert", handler);
+        resolve();
+      });
+    });
+    ui.querySelector('.map-button[title="world"]').click();
+    await failedSwitch;
+    await tick();
+    check(viewer.data.mapState === "errored" && !viewer.map && !cm.controls && !cm.data.controls && arrow(),
+      "Failed menu switch retained controls");
+    check(!viewer.data.uniforms.hiresTileMap.value.map, "Previous world's disposed tile map was retained");
+    data["maps/world/textures.json"] = [];
+    await bridge.updateMap();
+    check(viewer.map?.data.id === "world" && cm.controls === app.mapControls, "Refresh could not reopen the selection");
+
+    bridge.setFreeFlight(0, 82);
+    cm.position.set(13, 82, 9);
+    data["maps/world/textures.json"] = failed;
+    await bridge.updateMap();
+    check(!cm.controls && viewer.data.mapState === "errored", "Failed refresh left controls active");
+    data["maps/world/textures.json"] = [];
+    await bridge.updateMap();
+    check(cm.controls === app.freeFlightControls && cm.position.equals(new BlueMap.Three.Vector3(13, 82, 9)),
+      "Retry reset the active free-flight camera");
+
+    let release, started;
+    const requested = new Promise(resolve => { started = resolve; });
+    data["maps/other/textures.json"] = () => new Promise(resolve => {
+      release = () => resolve(failed());
+      started();
+    });
+    const stale = app.switchMap("other");
+    await requested;
+    await app.switchMap("world");
+    release();
+    await stale;
+    await bridge.updateMap();
+    check(viewer.map?.data.id === "world" && viewer.data.mapState === "loaded" && ready === 2,
+      "Late failure replaced the newer selection or reannounced readiness");
+  });
+</script>

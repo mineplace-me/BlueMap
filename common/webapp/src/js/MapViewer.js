@@ -91,7 +91,7 @@ export class MapViewer {
 		this.stats.hide();
 
 		// renderer
-		if (!WebGL.isWebGL2Available()) throw new Error("WebGL2 is not available in your browser. It's not bluemaps fault, i promise ;_; !");
+		if (!WebGL.isWebGL2Available()) throw new Error("BlueMap requires WebGL 2. Check your browser’s graphics settings.");
 		this.renderer = new WebGLRenderer({
 			antialias: true,
 			sortObjects: true,
@@ -454,6 +454,7 @@ export class MapViewer {
 		const request = this.mapRequest = Symbol();
 		if (this.map && this.map.isMap) this.map.unload();
 		this.data.mapState = map ? "loading" : "unloaded";
+		this.data.uniforms.hiresTileMap.value.map = null;
 
 		this.map = map;
 

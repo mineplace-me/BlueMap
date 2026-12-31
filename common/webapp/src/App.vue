@@ -3,7 +3,12 @@
     <FreeFlightMobileControls v-if="mapViewer.mapState === 'loaded' && appState.controls.state === 'free'" />
     <ZoomButtons v-if="showMapMenu && appState.controls.showZoomButtons && appState.controls.state !== 'free'" />
     <ControlBar />
-    <div v-if="mapViewer.mapState !== 'loaded'" class="map-state-message">{{ $t("map." + mapViewer.mapState) }}</div>
+    <div v-if="mapViewer.mapState !== 'loaded'" class="map-state-message" role="status">
+      {{ $t("map." + mapViewer.mapState) }}
+      <button v-if="mapViewer.mapState === 'errored'" type="button" @click="$bluemap.updateMap()">
+        {{ $t("updateMap.button") }}
+      </button>
+    </div>
     <MainMenu :menu="appState.menu" />
   </div>
 </template>

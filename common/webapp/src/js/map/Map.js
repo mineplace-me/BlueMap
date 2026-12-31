@@ -192,8 +192,8 @@ export class Map {
 					);
 				}
 
-				this.data.ambientLight = worldSettings.ambientLight ? worldSettings.ambientLight : this.data.ambientLight;
-				this.data.skyLight = worldSettings.skyLight ? worldSettings.skyLight : this.data.skyLight;
+				this.data.ambientLight = worldSettings.ambientLight ?? this.data.ambientLight;
+				this.data.skyLight = worldSettings.skyLight ?? this.data.skyLight;
 
 				if (worldSettings.hires === undefined) worldSettings.hires = {};
 				if (worldSettings.lowres === undefined) worldSettings.lowres = {};

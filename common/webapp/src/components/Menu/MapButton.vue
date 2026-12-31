@@ -6,6 +6,8 @@
 </template>
 
 <script>
+import {alert} from "../../js/util/Utils";
+
 export default {
   name: "MapButton",
   props: {
@@ -23,8 +25,12 @@ export default {
     }
   },
   methods: {
-    switchMap(mapId) {
-      this.$bluemap.switchMap(mapId);
+    async switchMap(mapId) {
+      try {
+        await this.$bluemap.switchMap(mapId);
+      } catch (error) {
+        alert(this.$bluemap.events, error, "error");
+      }
     }
   }
 }

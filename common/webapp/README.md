@@ -48,12 +48,19 @@ unmount?.()
 
 Both cleanup methods are safe to repeat. The returned function leaves a newer map alone. To stop an in-progress load, pass `{ signal: controller.signal }` as the second argument to `load()` and call `controller.abort()` when the view closes. A canceled load resolves without a cleanup function and emits no `bluemap:ready` event.
 
+### Loading failures
+
+If the language configuration or main settings cannot load, the map host displays the error and `load()` resolves without a cleanup function. Call `load()` again after fixing the configuration.
+
+At startup, BlueMap tries the linked world first, then the remaining configured worlds in display order. If none can load, the controls stay mounted with a retry button. The button and `window.BlueMapBridge.updateMap()` retry the original selection and camera. The window receives `bluemap:ready` once a world opens. The map container receives `bluemapMapReady` after each successful switch, once the camera and initial live marker requests have settled.
+
 ### Browser regression tests
 
 Build the library, then open each HTML file in `tests/` directly in a WebGL 2 browser. Each page runs against the production UMD bundle, uses a synthetic world and displays a PASS or FAIL message. No server or live map is needed.
 
 - `lifecycle.html` checks geometry loading, marker updates, keyboard handling, host removal, replacement, repeated disposal and cancellation.
 - `input.html` checks host form editing, incomplete coordinates, switching views with controls held, touch cancellation and pointer lock fallbacks.
+- `loading.html` checks startup diagnostics, unavailable worlds, retry, failed refreshes and late responses. Its simulated errors produce expected console messages.
 - `markers.html` checks live HTML and POI refresh, label sorting, overlay cleanup and WebGL geometry counts.
 - `navigation.html` checks camera links, zoom limits, reset, compass and overlapping world changes with delayed live data.
 - `players.html` checks cross-world following, custom player image paths, canceled lookups and animation cleanup.

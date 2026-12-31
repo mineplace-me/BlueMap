@@ -44,7 +44,7 @@ export const round = (value, precision) => {
 }
 
 export const fetchHocon = async (url, signal) => {
-    return fetch(url, { signal })
-        .then((res) => res.text())
-        .then((value) => parseHocon(value));
+    const response = await fetch(url, { signal });
+    if (!response.ok) throw new Error(`Could not load ${url} (HTTP ${response.status}).`);
+    return parseHocon(await response.text());
 }
