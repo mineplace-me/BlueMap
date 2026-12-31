@@ -62,7 +62,7 @@ Build the library, then open each HTML file in `tests/` directly in a WebGL 2 br
 - `input.html` checks host form editing, incomplete coordinates, switching views with controls held, touch cancellation and pointer lock fallbacks.
 - `loading.html` checks startup diagnostics, unavailable worlds, retry, failed refreshes and late responses. Its simulated errors produce expected console messages.
 - `markers.html` checks live HTML and POI refresh, label sorting, overlay cleanup and WebGL geometry counts.
-- `menu.html` checks fullscreen and screenshot handling with synthetic permissions, downloads and clipboard writes.
+- `menu.html` checks lighting and tooltip cleanup across worlds, plus fullscreen and screenshot handling with simulated permissions and downloads.
 - `navigation.html` checks camera links, zoom limits, reset, compass and overlapping world changes with delayed live data.
 - `players.html` checks cross-world following, custom player image paths, canceled lookups and animation cleanup.
 - `storage.html` checks restricted browser storage, quota exhaustion, corrupt preferences and disabled history updates.

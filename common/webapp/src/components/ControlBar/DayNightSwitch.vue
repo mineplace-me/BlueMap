@@ -13,41 +13,23 @@
 </template>
 
 <script>
-import {animate, EasingFunctions} from "../../js/util/Utils";
 import SvgButton from "./SvgButton.vue";
 
-let animation;
-
 export default {
-    name: "DayNightSwitch",
+  name: "DayNightSwitch",
   components: {SvgButton},
-  data() {
-      return {
-        mapViewer: this.$bluemap.mapViewer.data
-      }
-    },
-    computed: {
-      isDay() {
-        return this.mapViewer.uniforms.sunlightStrength.value > 0.6;
-      }
-    },
-    methods: {
-      action(evt) {
-
-        evt.preventDefault();
-
-        if (animation) animation.cancel();
-
-        let startValue = this.mapViewer.uniforms.sunlightStrength.value;
-        let targetValue = this.isDay ? 0.25 : 1;
-        animation = animate(t => {
-          let u = EasingFunctions.easeOutQuad(t);
-          this.mapViewer.uniforms.sunlightStrength.value = startValue * (1-u) + targetValue * u;
-          this.$bluemap.mapViewer.redraw();
-        }, 300);
-      }
+  methods: {
+    action(evt) {
+      evt.preventDefault();
+      this.$bluemap.setSunlightStrength(this.isDay ? 0.25 : 1, 300);
+    }
+  },
+  computed: {
+    isDay() {
+      return this.$bluemap.mapViewer.data.uniforms.sunlightStrength.value > 0.6;
     }
   }
+}
 </script>
 
 <style lang="scss">

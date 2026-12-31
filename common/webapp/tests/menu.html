@@ -9,7 +9,7 @@
 <script src="../dist/bluemap.umd.js"></script>
 <script src="fixture.js"></script>
 <script type="module">
-  await runMapTest("unavailable and denied menu actions", async ({ map, root, check, tick }) => {
+  await runMapTest("restricted menu actions, lighting and world changes", async ({ map, root, data, check, tick }) => {
     // Exercise only synthetic browser APIs. Never enter fullscreen, download
     // a file or touch the system clipboard.
     const downloads = [];
@@ -25,6 +25,11 @@
     });
     const button = label => [...document.querySelectorAll(".simple-button")]
       .find(element => element.textContent.trim() === label);
+    data["settings.json"].maps.push("night");
+    data["maps/night/settings.json"] = { ...data["maps/world/settings.json"], skyLight: 0 };
+    data["maps/night/textures.json"] = [];
+    data["maps/night/live/players.json"] = { players: [] };
+    data["maps/night/live/markers.json"] = {};
     const first = await map.load("#map-ui");
     window.bluemap.mainMenu.openPage();
     await tick();
@@ -63,12 +68,46 @@
     await app.takeScreenshot();
     check(downloads.length === 4 && writes.length === 1, "Disabled clipboard preference was ignored");
     app.setScreenshotClipboard(true);
+    // An open tooltip, a second queued click and the previous world's
+    // day/night transition all belong to that world.
+    const bridge = window.BlueMapBridge;
+    const { Vector3 } = BlueMap.Three;
+    const hit = {
+      data: {}, hiresHit: { point: new Vector3(3, 64, 8) },
+      ray: { direction: new Vector3(0, -1, 0) }
+    };
+    app.popupMarker.onMapInteraction({ detail: hit });
+    check(app.popupMarker.visible, "Fixture did not open a block tooltip");
+    BlueMap.dispatchEvent(root, "bluemapMapInteraction", hit);
+    const toggle = () => document.querySelector(".day-night-switch").click();
+    toggle();
+    await app.switchMap("night");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await tick();
+    await tick();
+    check(!app.popupMarker.visible && !app.popupMarker.cube.visible, "Old tooltip survived a world change");
+    check(bridge.getSettings().sunlightStrength === 0, "Old animation lit the new world");
+    toggle();
+    bridge.setSunlightStrength(0.5);
+    await tick();
+    await tick();
+    check(bridge.getSettings().sunlightStrength === 0.5, "Animation overwrote a lighting adjustment");
+    toggle();
+    bridge.cycleSunlightStrength();
+    await tick();
+    await tick();
+    check(bridge.getSettings().sunlightStrength === 0.6, "Animation overwrote the next lighting preset");
+
     let finish;
     app.mapViewer.renderer.domElement.toBlob = done => { finish = done; };
     const pending = app.takeScreenshot();
+    toggle();
     dispose();
     finish(writes[0]);
     await pending;
     check(writes.length === 1, "A disposed viewer wrote a late clipboard item");
+    await tick();
+    await tick();
+    check(bridge.getSettings().sunlightStrength === 0.6, "Lighting animation continued after disposal");
   });
 </script>

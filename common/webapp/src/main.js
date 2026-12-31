@@ -106,8 +106,11 @@ async function load(el, { signal } = {}) {
       setPauseTileLoading: (flag) => { bluemap.appState.controls.pauseTileLoading = flag; bluemap.saveUserSettings(); },
       setChunkBorders: (flag) => { bluemap.setChunkBorders(flag); bluemap.saveUserSettings(); },
       setDebug: (flag) => { bluemap.setDebug(flag); bluemap.saveUserSettings(); },
-      setSunlightStrength: (v) => { bluemap.mapViewer.data.uniforms.sunlightStrength.value = v; bluemap.mapViewer.redraw(); },
-      cycleSunlightStrength: () => { const cur = bluemap.mapViewer.data.uniforms.sunlightStrength.value; const next = cur >= 1 ? 0 : Math.min(1, +(cur + 0.1).toFixed(2)); bluemap.mapViewer.data.uniforms.sunlightStrength.value = next; bluemap.mapViewer.redraw(); },
+      setSunlightStrength: value => bluemap.setSunlightStrength(value),
+      cycleSunlightStrength: () => {
+        const current = bluemap.mapViewer.data.uniforms.sunlightStrength.value;
+        bluemap.setSunlightStrength(current >= 1 ? 0 : Math.min(1, +(current + 0.1).toFixed(2)));
+      },
       getSettings: () => ({
         superSampling: bluemap.mapViewer.data.superSampling,
         hiresDistance: bluemap.mapViewer.data.loadedHiresViewDistance,

@@ -280,12 +280,18 @@ export class PopupMarker extends Marker {
         return this.elementObject.element.getElementsByTagName("div")[0];
     }
 
+    reset() {
+        clearTimeout(this.pendingInteraction);
+        this.animation?.cancel();
+        this.visible = false;
+        this.cube.visible = false;
+    }
+
     dispose() {
         super.dispose();
-        clearTimeout(this.pendingInteraction);
+        this.reset();
         this.events.removeEventListener("bluemapMapInteraction", this.queueInteraction);
         removeEventListeners(window, "mousedown touchstart keydown mousewheel", this.removeHandler);
-        this.animation?.cancel();
         this.cube.geometry.dispose();
         this.cube.material.dispose();
         this.elementObject.element.remove();

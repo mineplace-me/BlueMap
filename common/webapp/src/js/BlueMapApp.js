@@ -140,6 +140,7 @@ export class BlueMapApp {
         this.events.removeEventListener("bluemapCameraMoved", this.cameraMoved);
         this.events.removeEventListener("bluemapMapInteraction", this.mapInteraction);
         this.viewAnimation?.cancel();
+        this.sunlightAnimation?.cancel();
         this.playerMarkerManager?.dispose();
         this.markerFileManager?.dispose();
         const current = this.mapViewer.map;
@@ -341,6 +342,8 @@ export class BlueMapApp {
         if (!map) return Promise.reject(`There is no map with the id "${mapId}" loaded!`);
         const request = this.mapRequest = Symbol();
 
+        this.sunlightAnimation?.cancel();
+        this.popupMarker.reset();
         if (this.playerMarkerManager) this.playerMarkerManager.dispose();
         if (this.markerFileManager) this.markerFileManager.dispose();
 
@@ -680,6 +683,18 @@ export class BlueMapApp {
                 this.updatePageAddress();
             }
         });
+    }
+
+    setSunlightStrength(value, transition = 0) {
+        const target = Number(value);
+        if (this.disposed || !Number.isFinite(target)) return;
+        this.sunlightAnimation?.cancel();
+        const light = this.mapViewer.data.uniforms.sunlightStrength;
+        const start = light.value;
+        this.sunlightAnimation = animate(progress => {
+            light.value = MathUtils.lerp(start, target, EasingFunctions.easeOutQuad(progress));
+            this.mapViewer.redraw();
+        }, transition);
     }
 
     setChunkBorders(chunkBorders) {
