@@ -100,10 +100,7 @@ export class PoiMarker extends HtmlMarker {
 
         // update anchor
         let anch = markerData.anchor || markerData.iconAnchor || {}; //"iconAnchor" for backwards compatibility
-        this.iconElement.style.transform = `translate(${-anch.x}px, ${-anch.y}px)`;
-        //this.anchor.setX(anch.x || 0);
-        //this.anchor.setY(anch.y || 0);
-
+        this.iconElement.style.transform = `translate(${-(anch.x ?? 0)}px, ${-(anch.y ?? 0)}px)`;
 
         // update label
         if (this.data.label !== markerData.label){
@@ -121,9 +118,10 @@ export class PoiMarker extends HtmlMarker {
         }
 
         // update detail
-        if (this.data.detail !== markerData.detail){
-            this.data.detail = markerData.detail || this.data.label;
-            this.labelElement.innerHTML = this.data.detail || "";
+        const detail = markerData.detail || this.data.label;
+        if (this.data.detail !== detail) {
+            this.data.detail = detail;
+            this.labelElement.innerHTML = detail;
         }
 
         // update icon
@@ -132,15 +130,7 @@ export class PoiMarker extends HtmlMarker {
             this._lastIcon = markerData.icon;
         }
 
-        // update style-classes
-        if (this.data.classes !== markerData.classes) {
-            this.data.classes = markerData.classes;
-            let highlight = this.element.classList.contains("bm-marker-highlight");
-
-            this.element.classList.value = `bm-marker-html`;
-            if (highlight) this.element.classList.add("bm-marker-highlight");
-            this.element.classList.add(...markerData.classes);
-        }
+        this.updateClasses(markerData.classes);
 
         // update min/max distances
         this.fadeDistanceMin = markerData.minDistance || 0;

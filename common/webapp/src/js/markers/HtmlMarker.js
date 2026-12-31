@@ -24,7 +24,7 @@
  */
 import {Marker} from "./Marker";
 import {CSS2DObject} from "../util/CSS2DRenderer";
-import {htmlToElement} from "../util/Utils";
+import {deepEquals, htmlToElement} from "../util/Utils";
 
 export class HtmlMarker extends Marker {
 
@@ -46,18 +46,16 @@ export class HtmlMarker extends Marker {
         this.fadeDistanceMin = 0;
         this.fadeDistanceMax = Number.MAX_VALUE;
 
-        this.addEventListener( 'removed', () => {
-            if (this.element?.parentNode) this.element.parentNode.removeChild(this.element);
-        });
+        this.addEventListener("removed", () => this.elementObject.element.remove());
 
         this.add(this.elementObject);
     }
 
     onBeforeRender(renderer, scene, camera) {
         if (this.fadeDistanceMax === Number.MAX_VALUE && this.fadeDistanceMin <= 0){
-            this.element.parentNode.style.opacity = undefined;
+            this.elementObject.element.style.opacity = "";
         } else {
-            this.element.parentNode.style.opacity = Marker.calculateDistanceOpacity(this.position, camera, this.fadeDistanceMin, this.fadeDistanceMax).toString();
+            this.elementObject.element.style.opacity = Marker.calculateDistanceOpacity(this.position, camera, this.fadeDistanceMin, this.fadeDistanceMax).toString();
         }
     }
 
@@ -131,16 +129,10 @@ export class HtmlMarker extends Marker {
         this.anchor.setY(anch.y || 0);
 
         // update html
-        if (this.element.innerHTML !== markerData.html){
-            this.element.innerHTML = markerData.html;
-        }
+        const html = markerData.html ?? "";
+        if (this.html !== html) this.html = html;
 
-        // update style-classes
-        if (this.data.classes !== markerData.classes) {
-            this.data.classes = markerData.classes;
-            this.element.classList.value = `bm-marker-${this.data.type}`;
-            this.element.classList.add(...markerData.classes);
-        }
+        this.updateClasses(markerData.classes);
 
         // update min/max distances
         this.fadeDistanceMin = markerData.minDistance || 0;
@@ -148,10 +140,19 @@ export class HtmlMarker extends Marker {
 
     }
 
+    updateClasses(classes) {
+        if (!Array.isArray(classes)) classes = [];
+        if (deepEquals(this.data.classes, classes)) return;
+        this.data.classes = classes;
+        const highlight = this.element.classList.contains("bm-marker-highlight");
+        this.element.className = ["bm-marker-html", ...classes].join(" ");
+        if (highlight) this.element.classList.add("bm-marker-highlight");
+    }
+
     dispose() {
         super.dispose();
-
-        if (this.element.parentNode) this.element.parentNode.removeChild(this.element);
+        // Remove the wrapper CSS2DRenderer mounted around the marker.
+        this.elementObject.element.remove();
     }
 
 }

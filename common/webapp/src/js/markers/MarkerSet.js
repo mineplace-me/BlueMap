@@ -89,7 +89,7 @@ export class MarkerSet extends Scene {
         this.data.label = data.label || this.data.id;
         this.data.toggleable = !!data.toggleable;
         this.data.defaultHide = !!data.defaultHidden;
-        this.data.sorting = data.sorting || this.data.sorting;
+        this.data.sorting = data.sorting ?? 0;
 
         // update markerSets
         this.updateMarkerSetsFromData(data.markerSets);

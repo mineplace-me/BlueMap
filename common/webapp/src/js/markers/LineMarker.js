@@ -101,7 +101,7 @@ export class LineMarker extends ObjectMarker {
         // update shape only if needed, based on last update-data
         if (
             !this._markerData.line || !deepEquals(markerData.line, this._markerData.line) ||
-            !this._markerData.position || !deepEquals(markerData.position, this._markerData.position)
+            !deepEquals(markerData.position, this._markerData.position)
         ){
             this.setLine(this.createPointsFromData(markerData.line));
         }
@@ -280,6 +280,7 @@ class LineMarkerLine extends Line2 {
      * @param points {number[]}
      */
     updateGeometry(points) {
+        this.geometry.dispose();
         this.geometry = new LineGeometry();
         this.geometry.setPositions(points);
         this.computeLineDistances();

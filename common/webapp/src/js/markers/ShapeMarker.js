@@ -100,14 +100,14 @@ export class ShapeMarker extends ObjectMarker {
         // update shape only if needed, based on last update-data
         if (
             !this._markerData.shape || !deepEquals(markerData.shape, this._markerData.shape) ||
-            !this._markerData.holes || !deepEquals(markerData.holes, this._markerData.holes) ||
-            !this._markerData.position || !deepEquals(markerData.position, this._markerData.position)
+            !deepEquals(markerData.holes, this._markerData.holes) ||
+            !deepEquals(markerData.position, this._markerData.position)
         ){
             this.setShape(this.createShapeWithHolesFromData(markerData.shape, markerData.holes));
         }
 
         // update shapeY
-        this.setShapeY((markerData.shapeY || markerData.height || 0) + 0.01); //"height" for backwards compatibility, adding 0.01 to avoid z-fighting
+        this.setShapeY((markerData.shapeY ?? markerData.height ?? 0) + 0.01); //"height" for backwards compatibility, adding 0.01 to avoid z-fighting
 
         // update depthTest
         this.border.depthTest = !!markerData.depthTest;
@@ -438,6 +438,7 @@ class ShapeMarkerBorder extends Line2 {
      * @param shape {Shape}
      */
     updateGeometry(shape) {
+        this.geometry.dispose();
         this.geometry = new LineSegmentsGeometry();
         this.geometry.setPositions(ShapeMarkerBorder.createLinePoints(shape));
         this.computeLineDistances();

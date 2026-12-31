@@ -3,7 +3,7 @@
   <div class="marker-sets">
     <MarkerSet v-for="markerSet of filteredMarkerSets" :key="markerSet.id" :marker-set="markerSet" @more="openMore(markerSet)" />
   </div>
-  <hr v-if="filteredMarkerSets.length > 0 & thisMarkerSet.markers.length > 0">
+  <hr v-if="filteredMarkerSets.length > 0 && thisMarkerSet.markers.length > 0">
   <div class="markers" v-if="thisMarkerSet.markers.length > 0">
     <TextInput :value="filter.search" @input="filter.search = $event.target.value" :placeholder="$t('markers.searchPlaceholder')" />
     <ChoiceBox
@@ -22,7 +22,7 @@
 </template>
 
 <script>
-import MarkerItem from "./MarkerItem.vue";
+import MarkerItem, {markerLabel} from "./MarkerItem.vue";
 import TextInput from "./TextInput.vue";
 import MarkerSet from "./MarkerSet.vue";
 import {MainMenu} from "../../js/MainMenu";
@@ -49,15 +49,15 @@ export default {
     },
     filteredMarkers() {
       const search = this.filter.search.toLowerCase();
-      const matches = value => value?.toLowerCase().includes(search);
+      const matches = value => String(value ?? "").toLowerCase().includes(search);
       return this.thisMarkerSet.markers.filter(marker => {
         if (!marker.listed) return false;
         if (!search || matches(marker.id) || matches(marker.label)) return true;
         return marker.type === "player" && (matches(marker.name) || matches(marker.playerUuid));
       }).sort((a, b) => {
         if (this.filter.order === "label") {
-          let la = (a.type === "player" ? a.name : a.label).toLowerCase();
-          let lb = (b.type === "player" ? b.name : b.label).toLowerCase();
+          const la = markerLabel(a).toLowerCase();
+          const lb = markerLabel(b).toLowerCase();
           if (la < lb) return -1;
           if (la > lb) return 1;
           return 0;

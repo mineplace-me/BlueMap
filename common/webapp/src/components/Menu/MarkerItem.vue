@@ -31,6 +31,13 @@
 </template>
 
 <script>
+// Sorting uses the same plain-text label and ID fallback as the menu.
+export function markerLabel(marker) {
+  if (marker.type === "player") return String(marker.name || marker.id);
+  const text = marker.label && /^(?:<[^>]*>\s*)*([^<>]*\S[^<>]*)(?:<|$)/.exec(marker.label);
+  return text?.[1] || marker.id;
+}
+
 export default {
   name: "MarkerItem",
   props: {
@@ -45,19 +52,7 @@ export default {
   },
   computed: {
     markerLabel() {
-      switch (this.marker.type) {
-        case "player" : return this.marker.name;
-        default : break;
-      }
-
-      if (this.marker.label){
-        let strippedLabel = /^(?:<[^>]*>\s*)*([^<>]*\S[^<>]*)(?:<|$)/gi.exec(this.marker.label);
-        if (strippedLabel && strippedLabel.length > 1) {
-          return strippedLabel[1];
-        }
-      }
-
-      return this.marker.id;
+      return markerLabel(this.marker);
     },
     position() {
       return (v) => {
