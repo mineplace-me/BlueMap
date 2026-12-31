@@ -89,6 +89,7 @@ export class TouchPanControls {
     }
 
     reset() {
+        this.moving = false;
         this.deltaPosition.set(0, 0);
     }
 

@@ -82,6 +82,7 @@ export class KeyMoveControls {
     }
 
     stop() {
+        this.onStop();
         window.removeEventListener("keydown", this.onKeyDown);
         window.removeEventListener("keyup", this.onKeyUp);
         window.removeEventListener("blur", this.onStop)
@@ -118,6 +119,7 @@ export class KeyMoveControls {
      * @param evt {KeyboardEvent}
      */
     onKeyDown = evt => {
+        if (evt.ctrlKey || evt.altKey || !KeyCombination.shouldHandleKeyDown(evt, this.target)) return;
         if (KeyCombination.oneUp(evt, ...KeyMoveControls.KEYS.UP)){
             this.up = true;
             evt.preventDefault();
@@ -154,7 +156,8 @@ export class KeyMoveControls {
         }
     }
 
-    onStop = evt => {
+    onStop = () => {
+        this.deltaPosition.set(0, 0);
         this.up = false;
         this.down = false;
         this.left = false;

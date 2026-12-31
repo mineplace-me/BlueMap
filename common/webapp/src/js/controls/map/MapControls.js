@@ -99,6 +99,7 @@ export class MapControls {
 
         this.rootElement.addEventListener("contextmenu", this.onContextMenu);
         this.hammer.on("tap", this.onTap);
+        window.addEventListener("blur", this.reset);
 
         this.mouseMove.start(manager);
         this.mouseRotate.start(manager);
@@ -123,6 +124,8 @@ export class MapControls {
 
         this.rootElement.removeEventListener("contextmenu", this.onContextMenu);
         this.hammer.off("tap", this.onTap);
+        window.removeEventListener("blur", this.reset);
+        this.reset();
 
         this.mouseMove.stop();
         this.mouseRotate.stop();
@@ -199,7 +202,8 @@ export class MapControls {
         }
     }
 
-    reset() {
+    reset = () => {
+        this.lastTap = -1;
         this.mouseMove.reset();
         this.mouseRotate.reset();
         this.mouseAngle.reset();

@@ -73,6 +73,7 @@ export class KeyAngleControls {
     }
 
     stop() {
+        this.onStop();
         window.removeEventListener("keydown", this.onKeyDown);
         window.removeEventListener("keyup", this.onKeyUp);
         window.removeEventListener("blur", this.onStop)
@@ -104,6 +105,7 @@ export class KeyAngleControls {
      * @param evt {KeyboardEvent}
      */
     onKeyDown = evt => {
+        if (!KeyCombination.shouldHandleKeyDown(evt, this.target)) return;
         if (KeyCombination.oneDown(evt, ...KeyAngleControls.KEYS.UP)){
             this.up = true;
             evt.preventDefault();
@@ -126,7 +128,8 @@ export class KeyAngleControls {
         }
     }
 
-    onStop = evt => {
+    onStop = () => {
+        this.deltaAngle = 0;
         this.up = false;
         this.down = false;
     }

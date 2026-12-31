@@ -61,6 +61,14 @@ export class KeyCombination {
         return this.code === evt.code;
     }
 
+    // Only filter keydown. A key released over a form still needs to stop movement.
+    static shouldHandleKeyDown(evt, target) {
+        if (evt.defaultPrevented || evt.isComposing || evt.metaKey) return false;
+        const origin = evt.composedPath?.()[0] ?? evt.target;
+        if (origin?.isContentEditable || origin?.closest?.("input, textarea, select, button, [role=textbox]")) return false;
+        return !target.getClientRects || target.getClientRects().length > 0;
+    }
+
     static oneDown(evt, ...combinations) {
         for (let combination of combinations){
             if (combination.testDown(evt)) return true;

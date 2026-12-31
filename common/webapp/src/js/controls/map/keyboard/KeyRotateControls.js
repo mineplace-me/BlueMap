@@ -71,6 +71,7 @@ export class KeyRotateControls {
     }
 
     stop() {
+        this.onStop();
         window.removeEventListener("keydown", this.onKeyDown);
         window.removeEventListener("keyup", this.onKeyUp);
         window.removeEventListener("blur", this.onStop)
@@ -101,6 +102,7 @@ export class KeyRotateControls {
      * @param evt {KeyboardEvent}
      */
     onKeyDown = evt => {
+        if (!KeyCombination.shouldHandleKeyDown(evt, this.target)) return;
         if (KeyCombination.oneDown(evt, ...KeyRotateControls.KEYS.LEFT)){
             this.left = true;
             evt.preventDefault();
@@ -123,7 +125,8 @@ export class KeyRotateControls {
         }
     }
 
-    onStop = evt => {
+    onStop = () => {
+        this.deltaRotation = 0;
         this.left = false;
         this.right = false;
     }

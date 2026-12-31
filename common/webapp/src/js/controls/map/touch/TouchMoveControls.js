@@ -92,6 +92,7 @@ export class TouchMoveControls {
     }
 
     reset() {
+        this.moving = false;
         this.deltaPosition.set(0, 0);
     }
 

@@ -70,6 +70,7 @@ export class KeyZoomControls {
     }
 
     stop() {
+        this.onStop();
         window.removeEventListener("keydown", this.onKeyDown);
         window.removeEventListener("keyup", this.onKeyUp);
         window.removeEventListener("blur", this.onStop)
@@ -101,6 +102,7 @@ export class KeyZoomControls {
      * @param evt {KeyboardEvent}
      */
     onKeyDown = evt => {
+        if (!KeyCombination.shouldHandleKeyDown(evt, this.target)) return;
         if (KeyCombination.oneDown(evt, ...KeyZoomControls.KEYS.IN)){
             this.in = true;
             evt.preventDefault();
@@ -123,7 +125,8 @@ export class KeyZoomControls {
         }
     }
 
-    onStop = evt => {
+    onStop = () => {
+        this.deltaZoom = 0;
         this.in = false;
         this.out = false;
     }

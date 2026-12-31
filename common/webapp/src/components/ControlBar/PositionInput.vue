@@ -1,14 +1,13 @@
 <template>
   <div class="position-input">
-    <NumberInput label="x" :value="controls.position.x" v-on:input="controls.position.x = parseFloat($event.target.value);" />
-    <NumberInput label="y" :value="controls.position.y" v-on:input="controls.position.y = parseFloat($event.target.value);" v-if="appState.controls.state === 'free'" />
-    <NumberInput label="z" :value="controls.position.z" v-on:input="controls.position.z = parseFloat($event.target.value);" />
+    <NumberInput label="x" :value="controls.position.x" @input="controls.position.x = $event" />
+    <NumberInput label="y" :value="controls.position.y" @input="controls.position.y = $event" v-if="appState.controls.state === 'free'" />
+    <NumberInput label="z" :value="controls.position.z" @input="controls.position.z = $event" />
   </div>
 </template>
 
 <script>
   import NumberInput from "./NumberInput.vue";
-  import {reactive} from "vue";
 
   export default {
     name: "PositionInput",

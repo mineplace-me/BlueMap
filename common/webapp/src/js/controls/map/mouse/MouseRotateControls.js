@@ -82,6 +82,7 @@ export class MouseRotateControls {
     }
 
     reset() {
+        this.moving = false;
         this.deltaRotation = 0;
     }
 

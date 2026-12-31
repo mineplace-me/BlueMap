@@ -1,13 +1,13 @@
 <template>
   <div id="ff-mobile-controls" :class="{disabled: !enabled}">
     <div class="move-fields">
-      <div class="button up-button" @touchstart.passive="forward = 1; forwardPointer = $event.changedTouches[0].identifier; $event.preventDefault();">
+      <div class="button up-button" @touchstart.prevent="forward = 1; forwardPointer = $event.changedTouches[0].identifier">
         <svg viewBox="0 0 100 50">
           <path d="M6.75,48.375c-2.75,0-3.384-1.565-1.409-3.479L46.41,5.104c1.975-1.914,5.207-1.913,7.182,0l41.067,39.792
             c1.975,1.914,1.341,3.479-1.409,3.479H6.75z"/>
         </svg>
       </div>
-      <div class="button down-button" @touchstart.passive="forward = -1; forwardPointer = $event.changedTouches[0].identifier; $event.preventDefault();">
+      <div class="button down-button" @touchstart.prevent="forward = -1; forwardPointer = $event.changedTouches[0].identifier">
         <svg viewBox="0 0 100 50" class="down">
           <path d="M6.75,48.375c-2.75,0-3.384-1.565-1.409-3.479L46.41,5.104c1.975-1.914,5.207-1.913,7.182,0l41.067,39.792
             c1.975,1.914,1.341,3.479-1.409,3.479H6.75z"/>
@@ -15,13 +15,13 @@
       </div>
     </div>
     <div class="height-fields">
-      <div class="button up-button" @touchstart.passive="up = 1; upPointer = $event.changedTouches[0].identifier; $event.preventDefault();">
+      <div class="button up-button" @touchstart.prevent="up = 1; upPointer = $event.changedTouches[0].identifier">
         <svg viewBox="0 0 100 50">
           <path d="M6.75,48.375c-2.75,0-3.384-1.565-1.409-3.479L46.41,5.104c1.975-1.914,5.207-1.913,7.182,0l41.067,39.792
             c1.975,1.914,1.341,3.479-1.409,3.479H6.75z"/>
         </svg>
       </div>
-      <div class="button down-button" @touchstart.passive="up = -1; upPointer = $event.changedTouches[0].identifier; $event.preventDefault();">
+      <div class="button down-button" @touchstart.prevent="up = -1; upPointer = $event.changedTouches[0].identifier">
         <svg viewBox="0 0 100 50" class="down">
           <path d="M6.75,48.375c-2.75,0-3.384-1.565-1.409-3.479L46.41,5.104c1.975-1.914,5.207-1.913,7.182,0l41.067,39.792
             c1.975,1.914,1.341,3.479-1.409,3.479H6.75z"/>
@@ -45,13 +45,17 @@ export default {
   },
   methods: {
     onTouchStop(evt) {
-      console.log("Stop: ", evt);
-
-      if (evt.changedTouches[0].identifier === this.forwardPointer) this.forward = 0;
-      if (evt.changedTouches[0].identifier === this.upPointer) this.up = 0;
+      for (const touch of evt.changedTouches) {
+        if (touch.identifier === this.forwardPointer) this.forward = 0;
+        if (touch.identifier === this.upPointer) this.up = 0;
+      }
+    },
+    reset() {
+      this.forward = this.up = 0;
     },
     onFrame(evt) {
-      let cm = this.$bluemap.mapViewer.controlsManager;
+      const cm = this.$bluemap.mapViewer.controlsManager;
+      if (cm.controls !== this.$bluemap.freeFlightControls) return;
       cm.position.x += this.forward * Math.sin(cm.rotation) * evt.detail.delta * 0.02;
       cm.position.z += this.forward * -Math.cos(cm.rotation) * evt.detail.delta * 0.02;
       cm.position.y += this.up * evt.detail.delta * 0.01;
@@ -63,6 +67,7 @@ export default {
   mounted() {
     window.addEventListener("touchstart", this.enable, { passive: true });
 
+    window.addEventListener("blur", this.reset);
     window.addEventListener("touchend", this.onTouchStop);
     window.addEventListener("touchcancel", this.onTouchStop);
     this.$bluemap.events.addEventListener("bluemapRenderFrame", this.onFrame);
@@ -70,6 +75,7 @@ export default {
   beforeUnmount() {
     window.removeEventListener("touchstart", this.enable);
 
+    window.removeEventListener("blur", this.reset);
     window.removeEventListener("touchend", this.onTouchStop);
     window.removeEventListener("touchcancel", this.onTouchStop);
     this.$bluemap.events.removeEventListener("bluemapRenderFrame", this.onFrame);

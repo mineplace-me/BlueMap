@@ -53,6 +53,7 @@ Both cleanup methods are safe to repeat. The returned function leaves a newer ma
 Build the library, then open each HTML file in `tests/` directly in a WebGL 2 browser. Each page runs against the production UMD bundle, uses a synthetic world and displays a PASS or FAIL message. No server or live map is needed.
 
 - `lifecycle.html` checks geometry loading, marker updates, keyboard handling, host removal, replacement, repeated disposal and cancellation.
+- `input.html` checks host form editing, incomplete coordinates, switching views with controls held, touch cancellation and pointer lock fallbacks.
 - `viewport.html` checks a hidden mount, container resizing, display resolution, picking after scrolling, mouse dragging and touch controls.
 
 ### Compile and Hot-Reload for Development

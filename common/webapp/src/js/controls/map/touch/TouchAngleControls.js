@@ -88,6 +88,7 @@ export class TouchAngleControls {
     }
 
     reset() {
+        this.moving = false;
         this.deltaAngle = 0;
     }
 

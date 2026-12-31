@@ -82,6 +82,7 @@ export class TouchRotateControls {
     }
 
     reset() {
+        this.moving = false;
         this.deltaRotation = 0;
     }
 

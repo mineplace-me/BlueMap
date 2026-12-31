@@ -70,6 +70,7 @@ export class KeyHeightControls {
     }
 
     stop() {
+        this.onStop();
         window.removeEventListener("keydown", this.onKeyDown);
         window.removeEventListener("keyup", this.onKeyUp);
         window.removeEventListener("blur", this.onStop)
@@ -100,6 +101,7 @@ export class KeyHeightControls {
      * @param evt {KeyboardEvent}
      */
     onKeyDown = evt => {
+        if (evt.ctrlKey || evt.altKey || !KeyCombination.shouldHandleKeyDown(evt, this.target)) return;
         if (KeyCombination.oneUp(evt, ...KeyHeightControls.KEYS.UP)){
             this.up = true;
             evt.preventDefault();
@@ -122,7 +124,8 @@ export class KeyHeightControls {
         }
     }
 
-    onStop = evt => {
+    onStop = () => {
+        this.deltaY = 0;
         this.up = false;
         this.down = false;
     }

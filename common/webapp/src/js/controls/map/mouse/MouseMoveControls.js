@@ -88,6 +88,7 @@ export class MouseMoveControls {
     }
 
     reset() {
+        this.moving = false;
         this.deltaPosition.set(0, 0);
     }
 

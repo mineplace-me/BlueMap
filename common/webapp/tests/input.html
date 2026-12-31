@@ -1,0 +1,128 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BlueMap embedded input test</title>
+<link rel="stylesheet" href="../dist/bluemap.css">
+<style>#map-container { width: 480px; height: 300px; }</style>
+<div id="map-container"></div>
+<div id="map-ui"></div>
+<form><input><textarea></textarea><select></select><button>Action</button></form>
+<div contenteditable><span>Editable</span></div>
+<pre id="status">Testing…</pre>
+<script src="../dist/bluemap.umd.js"></script>
+<script src="fixture.js"></script>
+<script type="module">
+  await runMapTest("host editing, coordinate entry, mode changes and simultaneous touches", async ({ map, root, check, tick }) => {
+    await map.load("#map-ui");
+    const app = window.bluemap;
+    const bridge = window.BlueMapBridge;
+    const viewer = app.mapViewer;
+    const cm = viewer.controlsManager;
+    const key = (type, code, target = window, options = {}) =>
+      target.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true, ...options }));
+    const down = (code, target, options) => key("keydown", code, target, options);
+    const up = code => key("keyup", code);
+    const edit = (input, value) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+
+    function checkHostInput() {
+      for (const target of document.querySelectorAll("form > *, [contenteditable] span")) {
+        check(down("KeyW", target), "Map captured typing in " + target.tagName);
+        check(down("ArrowDown", target), "Map captured arrow in " + target.tagName);
+      }
+      check(down("KeyS", window, { ctrlKey: true }), "Map captured a browser shortcut");
+      check(down("KeyA", window, { metaKey: true }), "Map captured a system shortcut");
+      check(down("KeyW", window, { isComposing: true }), "Map captured composing text");
+      check(!cm.controls.keyMove.up && !cm.controls.keyMove.down, "Host keystroke moved the camera");
+    }
+
+    checkHostInput();
+    root.hidden = true;
+    check(down("ArrowDown"), "Hidden viewer consumed an arrow key");
+    root.hidden = false;
+    const pinch = app.mapControls.touchZoom;
+    pinch.onTouchDown();
+    pinch.onTouchMove({ scale: 0 });
+    pinch.onTouchMove({ scale: 1 });
+    pinch.update();
+    pinch.onTouchUp();
+    check(Number.isFinite(cm.distance), "Coincident touch points corrupted zoom");
+    const x = document.querySelector(".position-input input");
+    edit(x, "-123");
+    check(cm.position.x === -123, "Negative coordinates should be accepted");
+    await tick();
+    edit(x, "");
+    check(cm.position.x === -123, "Clearing an input corrupted the camera");
+    x.dispatchEvent(new Event("blur"));
+    check(x.value === "-123", "Blank coordinate did not revert on blur");
+
+    // Release held keys and drag in a different mode, while the old listeners are inactive.
+    const canvas = viewer.renderer.domElement;
+    canvas.dispatchEvent(new MouseEvent("mousedown", { buttons: 1, clientX: 10 }));
+    const keys = ["KeyW", "End", "PageDown", "Home"];
+    for (const code of keys) check(!down(code), "Map ignored " + code);
+    cm.update(16, viewer.map);
+    bridge.setFreeFlight(0, 42);
+    keys.forEach(up);
+    window.dispatchEvent(new MouseEvent("mouseup", { button: 0 }));
+    checkHostInput();
+    check(!down("ShiftLeft", window, { shiftKey: true }), "Free flight ignored descent");
+    check(!down("KeyD", window, { shiftKey: true }), "Moving while descending stopped working");
+    cm.update(16, viewer.map);
+    bridge.setPerspectiveView(0, 200);
+    up("ShiftLeft");
+    up("KeyD");
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 150 }));
+    const { x: beforeX, z: beforeZ } = cm.position;
+    const { rotation, angle, distance } = cm;
+    cm.update(16, viewer.map);
+    check(cm.position.x === beforeX && cm.position.z === beforeZ, "Stale movement after switching back");
+    check(cm.rotation === rotation && cm.angle === angle && cm.distance === distance, "Stale rotation, tilt or zoom");
+    bridge.setFreeFlight(0, 42);
+    const start = cm.position.clone();
+    cm.update(16, viewer.map);
+    check(cm.position.equals(start), "Stale free flight movement");
+
+    await tick();
+    const touch = (target, type, ...ids) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "changedTouches", { value: ids.map(identifier => ({ identifier })) });
+      return target.dispatchEvent(event);
+    };
+    const frame = () => window.BlueMap.dispatchEvent(root, "bluemapRenderFrame", { delta: 16 });
+    check(!touch(document.querySelector(".move-fields .up-button"), "touchstart", 2), "Move touch scrolled the page");
+    check(!touch(document.querySelector(".height-fields .up-button"), "touchstart", 3), "Height touch scrolled the page");
+    frame();
+    check(cm.position.y > start.y && cm.position.z !== start.z, "Simultaneous movement did not start");
+    touch(window, "touchcancel", 2, 3);
+    const stopped = cm.position.clone();
+    frame();
+    check(cm.position.equals(stopped), "Multi-touch cancellation left a button pressed");
+
+    // Stub both browser APIs. Never enter fullscreen or capture a real pointer in a test.
+    const flight = app.freeFlightControls;
+    const click = { x: 10, y: 15, button: 0 };
+    const capture = () => { flight.onMouseDown(click); return flight.onMouseUp(click); };
+    document.body.requestFullscreen = undefined;
+    canvas.requestPointerLock = undefined;
+    await capture();
+    let attempts = 0;
+    document.body.requestFullscreen = async () => { throw new DOMException("Blocked", "NotAllowedError"); };
+    canvas.requestPointerLock = options => {
+      attempts++;
+      if (options) return Promise.reject(new DOMException("Unsupported", "NotSupportedError"));
+      // Older implementations return undefined.
+    };
+    await capture();
+    check(attempts === 2, "Pointer lock fallback failed in an embedded viewer");
+
+    let finish;
+    document.body.requestFullscreen = () => new Promise(resolve => { finish = resolve; });
+    const pending = capture();
+    bridge.setFlatView(0);
+    finish();
+    await pending;
+    check(attempts === 2, "Requested pointer lock after returning to the map");
+  });
+</script>

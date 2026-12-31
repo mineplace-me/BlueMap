@@ -98,6 +98,7 @@ export class MouseAngleControls {
     }
 
     reset() {
+        this.moving = false;
         this.deltaAngle = 0;
     }
 

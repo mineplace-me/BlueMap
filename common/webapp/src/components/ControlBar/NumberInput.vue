@@ -4,7 +4,8 @@
       <span class="label">{{label}}:</span>
       <input type="number"
              v-bind:value="format(value)"
-             v-on:input="$emit('input', $event)"
+             @input="onInput"
+             @blur="$event.target.value = format(value)"
              v-on:keydown="$event.stopPropagation()"
       >
     </label>
@@ -17,6 +18,14 @@ export default {
   props: {
     label: String,
     value: Number
+  },
+  emits: ["input"],
+  methods: {
+    onInput(event) {
+      // An empty field or a leading minus sign is a normal part of editing.
+      const value = event.target.valueAsNumber;
+      if (Number.isFinite(value)) this.$emit("input", value);
+    }
   },
   computed: {
     format() {

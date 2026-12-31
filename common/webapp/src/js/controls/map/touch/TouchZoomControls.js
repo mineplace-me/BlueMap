@@ -70,6 +70,7 @@ export class TouchZoomControls {
     }
 
     reset() {
+        this.moving = false;
         this.deltaZoom = 1;
     }
 
@@ -87,6 +88,8 @@ export class TouchZoomControls {
      * @param evt {object}
      */
     onTouchMove = evt => {
+        // A pinch can briefly report coincident pointers.
+        if (!Number.isFinite(evt.scale) || evt.scale <= 0) return;
         if(this.moving){
             this.deltaZoom *= evt.scale / this.lastZoom;
             this.manager.angle = Math.min(this.manager.angle, MapControls.getMaxPerspectiveAngleForDistance(this.manager.distance));

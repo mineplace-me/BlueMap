@@ -25,7 +25,7 @@
 
 import {MathUtils, Vector2, Vector3} from "three";
 import {Manager, Pan, DIRECTION_ALL} from "hammerjs";
-import {animate, EasingFunctions} from "../../util/Utils";
+import {alert} from "../../util/Utils";
 import {KeyMoveControls} from "./keyboard/KeyMoveControls";
 import {MouseRotateControls} from "./mouse/MouseRotateControls";
 import {MouseAngleControls} from "./mouse/MouseAngleControls";
@@ -58,9 +58,8 @@ export class FreeFlightControls {
         this.mouseAngle = new MouseAngleControls(this.target, 1.5, -2, -1.5, 0.5);
         this.touchPan = new TouchPanControls(this.target, this.hammer, 5, 0.15);
 
-        this.started = false;
-
-        this.clickStart = new Vector2();
+        this.clickStart = null;
+        this.captureRequest = null;
         this.moveSpeed = 0.5;
 
         this.animationTargetHeight = 0;
@@ -78,6 +77,7 @@ export class FreeFlightControls {
         this.mouseAngle.start(manager);
         this.touchPan.start(manager);
 
+        window.addEventListener("blur", this.reset);
         this.target.addEventListener("contextmenu", this.onContextMenu);
         this.target.addEventListener("mousedown", this.onMouseDown);
         this.target.addEventListener("mouseup", this.onMouseUp);
@@ -91,6 +91,11 @@ export class FreeFlightControls {
         this.mouseAngle.stop();
         this.touchPan.stop();
 
+        window.removeEventListener("blur", this.reset);
+        this.reset();
+        this.stopFollowingPlayerMarker();
+        this.captureRequest = null;
+        if (document.pointerLockElement === this.target) document.exitPointerLock();
         this.target.removeEventListener("contextmenu", this.onContextMenu);
         this.target.removeEventListener("mousedown", this.onMouseDown);
         this.target.removeEventListener("mouseup", this.onMouseUp);
@@ -133,6 +138,13 @@ export class FreeFlightControls {
         this.manager.ortho = 0;
     }
 
+    reset = () => {
+        this.clickStart = null;
+        this.mouseRotate.reset();
+        this.mouseAngle.reset();
+        this.touchPan.reset();
+    }
+
     initializeHammer() {
         let touchMove = new Pan({ event: 'move', pointers: 1, direction: DIRECTION_ALL, threshold: 0 });
         this.hammer.add(touchMove);
@@ -143,27 +155,36 @@ export class FreeFlightControls {
     }
 
     onMouseDown = evt => {
-        this.clickStart.set(evt.x, evt.y);
+        this.clickStart = evt.button === 0 ? new Vector2(evt.x, evt.y) : null;
     }
 
-    onMouseUp = evt => {
-        if (Math.abs(this.clickStart.x - evt.x) > 5) return;
-        if (Math.abs(this.clickStart.y - evt.y) > 5) return;
+    onMouseUp = async evt => {
+        const start = this.clickStart;
+        this.clickStart = null;
+        if (!start || evt.button !== 0 || !this.target.requestPointerLock || document.pointerLockElement) return;
+        if (Math.abs(start.x - evt.x) > 5 || Math.abs(start.y - evt.y) > 5) return;
 
-        document.body.requestFullscreen()
-            .finally(() => {
-                // try with unadjustedMovement first and fall back without it if not supported
-                this.target.requestPointerLock({
-                    unadjustedMovement: true
-                })
-                .catch(err => {
-                    if (err.name === "NotSupportedError") {
-                        return this.target.requestPointerLock();
-                    } else {
-                        throw err;
-                    }
-                });
-            });
+        const request = this.captureRequest = Symbol();
+        if (!document.fullscreenElement) {
+            try {
+                await document.body.requestFullscreen?.();
+            } catch {
+                // An embedded viewer may allow pointer lock without fullscreen.
+            }
+        }
+        if (this.captureRequest !== request || !this.target.isConnected || document.pointerLockElement) return;
+
+        try {
+            try {
+                await this.target.requestPointerLock({unadjustedMovement: true});
+            } catch (error) {
+                if (error.name !== "NotSupportedError" || this.captureRequest !== request) throw error;
+                await this.target.requestPointerLock();
+            }
+        } catch (error) {
+            if (this.captureRequest === request) alert(this.manager.mapViewer.events, error, "warning");
+        }
+        if (this.manager.controls !== this && document.pointerLockElement === this.target) document.exitPointerLock();
     }
 
     /**
