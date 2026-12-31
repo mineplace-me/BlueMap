@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BlueMap embedded menu test</title>
+<link rel="stylesheet" href="../dist/bluemap.css">
+<style>#map-container { width: 480px; height: 300px; }</style>
+<div id="map-container"></div>
+<div id="map-ui"></div>
+<pre id="status">Testing…</pre>
+<script src="../dist/bluemap.umd.js"></script>
+<script src="fixture.js"></script>
+<script type="module">
+  await runMapTest("unavailable and denied menu actions", async ({ map, root, check, tick }) => {
+    // Exercise only synthetic browser APIs. Never enter fullscreen, download
+    // a file or touch the system clipboard.
+    const downloads = [];
+    const warnings = [];
+    const clipboard = value => Object.defineProperty(navigator, "clipboard", { value, configurable: true });
+    clipboard(undefined);
+    document.body.requestFullscreen = undefined;
+    HTMLAnchorElement.prototype.click = function() {
+      downloads.push({ name: this.download, href: this.href });
+    };
+    root.addEventListener("bluemapAlert", event => {
+      if (event.detail.level === "warning") warnings.push(event.detail.message);
+    });
+    const button = label => [...document.querySelectorAll(".simple-button")]
+      .find(element => element.textContent.trim() === label);
+    const first = await map.load("#map-ui");
+    window.bluemap.mainMenu.openPage();
+    await tick();
+    check(!button("goFullscreen.button"), "Unsupported fullscreen action was visible");
+    check(!window.bluemap.canCopyScreenshot, "Unavailable clipboard reported as writable");
+    const canvas = window.bluemap.mapViewer.renderer.domElement;
+    let encodes = 0;
+    canvas.toBlob = () => { encodes++; };
+    button("screenshot.button").click();
+    check(downloads.length === 1 && downloads[0].name === "bluemap-screenshot.png" &&
+      downloads[0].href.startsWith("data:image/png;base64,"), "Missing PNG download without clipboard");
+    check(!encodes && !warnings.length, "Attempted to copy an unsupported screenshot");
+    first();
+
+    const block = async () => { throw new DOMException("Denied by the host", "NotAllowedError"); };
+    Object.defineProperty(document, "fullscreenEnabled", { value: true, configurable: true });
+    document.body.requestFullscreen = block;
+    clipboard({ write: block });
+    window.ClipboardItem = class { constructor(data) { this.data = data; } };
+    const dispose = await map.load("#map-ui");
+    const app = window.bluemap;
+    app.mainMenu.openPage();
+    await tick();
+    button("goFullscreen.button").click();
+    await tick();
+    check(warnings.length === 1 && warnings[0].includes("fullscreen"), "Rejected fullscreen went unhandled");
+    await app.takeScreenshot();
+    check(downloads.length === 2 && warnings.length === 2 && warnings[1].includes("clipboard"),
+      "Rejected clipboard prevented the download or went unhandled");
+
+    const writes = [];
+    clipboard({ write: async items => writes.push(items[0].data["image/png"]) });
+    await app.takeScreenshot();
+    check(writes.length === 1 && writes[0].type === "image/png" && writes[0].size > 0, "Missing PNG clipboard item");
+    app.setScreenshotClipboard(false);
+    await app.takeScreenshot();
+    check(downloads.length === 4 && writes.length === 1, "Disabled clipboard preference was ignored");
+    app.setScreenshotClipboard(true);
+    let finish;
+    app.mapViewer.renderer.domElement.toBlob = done => { finish = done; };
+    const pending = app.takeScreenshot();
+    dispose();
+    finish(writes[0]);
+    await pending;
+    check(writes.length === 1, "A disposed viewer wrote a late clipboard item");
+  });
+</script>

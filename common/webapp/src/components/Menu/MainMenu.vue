@@ -11,7 +11,7 @@
       <SimpleButton @action="menu.openPage('settings', () => $t('settings.title'))" :submenu="true">{{ $t("settings.button") }}</SimpleButton>
       <SimpleButton @action="menu.openPage('info', () => $t('info.title'))" :submenu="true">{{ $t("info.button") }}</SimpleButton>
       <hr>
-      <SimpleButton @action="goFullscreen">{{ $t("goFullscreen.button") }}</SimpleButton>
+      <SimpleButton v-if="canFullscreen" @action="goFullscreen">{{ $t("goFullscreen.button") }}</SimpleButton>
       <SimpleButton @action="$bluemap.resetCamera()">{{ $t("resetCamera.button") }}</SimpleButton>
       <SimpleButton @action="$bluemap.takeScreenshot()">{{ $t("screenshot.button") }}</SimpleButton>
       <SimpleButton @action="$bluemap.updateMap()" :title="$t('updateMap.tooltip')">{{ $t("updateMap.button") }}</SimpleButton>
@@ -37,6 +37,7 @@ import SideMenu from "./SideMenu.vue";
 import SimpleButton from "./SimpleButton.vue";
 import SettingsMenu from "./SettingsMenu.vue";
 import {MainMenu} from "../../js/MainMenu";
+import {alert} from "../../js/util/Utils";
 import MarkerSetMenu from "./MarkerSetMenu.vue";
 import MapButton from "./MapButton.vue";
 
@@ -49,12 +50,18 @@ export default {
   data() {
     return {
       appState: this.$bluemap.appState,
+      canFullscreen: document.fullscreenEnabled !== false && typeof document.body.requestFullscreen === "function",
       markers: this.$bluemap.mapViewer.markers.data,
     }
   },
   methods: {
-    goFullscreen() {
-      document.body.requestFullscreen();
+    async goFullscreen() {
+      const app = this.$bluemap;
+      try {
+        await document.body.requestFullscreen();
+      } catch (error) {
+        if (!app.disposed) alert(app.events, "Could not enter fullscreen: " + error, "warning");
+      }
     }
   }
 }

@@ -956,19 +956,36 @@ export class BlueMapApp {
         }
     }
 
-    takeScreenshot = () => {
-        let link = document.createElement("a");
-        link.download = "bluemap-screenshot.png";
-        link.href = this.mapViewer.renderer.domElement.toDataURL('image/png');
-        link.click();
+    get canCopyScreenshot() {
+        try {
+            return typeof navigator.clipboard?.write === "function" && typeof window.ClipboardItem === "function";
+        } catch {
+            return false;
+        }
+    }
 
-        if (this.appState.screenshot.clipboard) {
-            this.mapViewer.renderer.domElement.toBlob(blob => {
-                // eslint-disable-next-line no-undef
-                navigator.clipboard.write([new ClipboardItem({ ['image/png']: blob })]).catch(e => {
-                    alert(this.events, "Failed to copy screenshot to clipboard: " + e, "error");
-                });
-            });
+    takeScreenshot = async () => {
+        if (this.disposed) return;
+        const canvas = this.mapViewer.renderer.domElement;
+        try {
+            const link = document.createElement("a");
+            link.download = "bluemap-screenshot.png";
+            link.href = canvas.toDataURL("image/png");
+            link.click();
+        } catch (error) {
+            alert(this.events, "Failed to download screenshot: " + error, "error");
+            return;
+        }
+
+        // Image clipboard support is optional, especially inside an iframe.
+        if (!this.appState.screenshot.clipboard || !this.canCopyScreenshot) return;
+        try {
+            const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+            if (this.disposed) return;
+            if (!blob) throw new Error("Could not encode the screenshot.");
+            await navigator.clipboard.write([new window.ClipboardItem({ "image/png": blob })]);
+        } catch (error) {
+            if (!this.disposed) alert(this.events, "Failed to copy screenshot to clipboard: " + error, "warning");
         }
     }
 

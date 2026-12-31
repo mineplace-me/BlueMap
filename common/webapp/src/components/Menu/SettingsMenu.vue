@@ -45,7 +45,7 @@
       >{{theme.name}}</SimpleButton>
     </Group>
 
-    <Group :title="$t('screenshot.title')">
+    <Group v-if="$bluemap.canCopyScreenshot" :title="$t('screenshot.title')">
       <SwitchButton :on="appState.screenshot.clipboard" @action="appState.screenshot.clipboard = !appState.screenshot.clipboard; $bluemap.saveUserSettings()">{{ $t("screenshot.clipboard") }}</SwitchButton>
     </Group>
 
