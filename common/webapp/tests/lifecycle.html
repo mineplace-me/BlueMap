@@ -12,20 +12,7 @@
 <script src="../dist/bluemap.umd.js"></script>
 <script src="fixture.js"></script>
 <script type="module">
-  await runMapTest("marker updates, geometry loading and lifecycle", async ({ map, data, check, tick }) => {
-    function triangle() {
-      // PRBM v1, one three-component float attribute and three vertices.
-      const bytes = new Uint8Array(60);
-      bytes.set([1, 1, 3]);
-      bytes.set(new TextEncoder().encode("position"), 8);
-      bytes[17] = 0x21;
-      const data = new DataView(bytes.buffer);
-      data.setFloat32(32, 1, true); // second vertex X
-      data.setFloat32(48, 1, true); // third vertex Y
-      data.setInt32(56, -1, true); // end of groups
-      return bytes;
-    }
-
+  await runMapTest("marker updates, geometry loading and lifecycle", async ({ map, data, check, tick, triangle }) => {
     function checkMarkerUpdates() {
       const markers = new window.BlueMap.MarkerSet("test");
       const update = start => markers.updateMarkersFromData({

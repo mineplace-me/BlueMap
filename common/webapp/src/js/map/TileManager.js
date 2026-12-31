@@ -27,6 +27,20 @@ import  { Tile } from './Tile.js';
 import {alert, dispatchEvent, hashTile} from '../util/Utils.js';
 import {TileMap} from "./TileMap.js";
 
+const MAX_CONCURRENT_LOADS = 8;
+
+// Walk complete rings in increasing distance order. Keep the iterator between
+// requests so finding each next tile doesn't rescan the whole visible area.
+function* tileSpiral(x, z, radius) {
+    yield [x, z];
+    for (let r = 1; r <= radius; r++) {
+        for (let i = 1 - r; i <= r; i++) yield [x + r, z + i];
+        for (let i = r - 1; i >= -r; i--) yield [x + i, z + r];
+        for (let i = r - 1; i >= -r; i--) yield [x - r, z + i];
+        for (let i = 1 - r; i <= r; i++) yield [x + i, z - r];
+    }
+}
+
 export class TileManager {
 
     static tileMapSize = 100;
@@ -57,6 +71,7 @@ export class TileManager {
 
         this.currentlyLoading = 0;
         this.loadTimeout = null;
+        this.tileQueue = null;
 
         //map of loaded tiles
         this.tiles = new Map();
@@ -74,29 +89,26 @@ export class TileManager {
      * @param viewDistanceZ {number}
      */
     loadAroundTile(x, z, viewDistanceX, viewDistanceZ) {
-        this.unloaded = false;
-
-        let unloadTiles = false;
-        if (this.viewDistanceX > viewDistanceX || this.viewDistanceZ > viewDistanceZ) {
-            unloadTiles = true;
-        }
-
-        this.viewDistanceX = viewDistanceX;
-        this.viewDistanceZ = viewDistanceZ;
-
-        if (viewDistanceX <= 0 || viewDistanceZ <= 0) {
-            this.removeAllTiles();
-            return;
-        }
-
-        if (unloadTiles || this.centerTile.x !== x || this.centerTile.y !== z) {
+        if (![x, z, viewDistanceX, viewDistanceZ].every(Number.isFinite)) return;
+        const moved = this.centerTile.x !== x || this.centerTile.y !== z;
+        const resized = this.viewDistanceX !== viewDistanceX || this.viewDistanceZ !== viewDistanceZ;
+        if (this.unloaded || moved || resized) {
+            this.viewDistanceX = viewDistanceX;
+            this.viewDistanceZ = viewDistanceZ;
             this.centerTile.set(x, z);
-            this.removeFarTiles();
 
+            if (viewDistanceX <= 0 || viewDistanceZ <= 0) {
+                if (!this.unloaded) this.removeAllTiles();
+                return;
+            }
+
+            this.unloaded = false;
+            this.tileQueue = tileSpiral(x, z, Math.max(viewDistanceX, viewDistanceZ));
+            this.removeFarTiles();
             this.tileMap.setAll(TileMap.EMPTY);
             this.tiles.forEach(tile => {
-                if (!tile.loading && !tile.unloaded) {
-                    this.tileMap.setTile(tile.x - this.centerTile.x + TileManager.tileMapHalfSize, tile.z - this.centerTile.y + TileManager.tileMapHalfSize, TileMap.LOADED);
+                if (tile.loaded) {
+                    this.tileMap.setTile(tile.x - x + TileManager.tileMapHalfSize, tile.z - z + TileManager.tileMapHalfSize, TileMap.LOADED);
                 }
             });
         }
@@ -105,8 +117,6 @@ export class TileManager {
     }
 
     unload() {
-        this.unloaded = true;
-        clearTimeout(this.loadTimeout);
         this.tileLoader.dispose();
         this.removeAllTiles();
     }
@@ -126,6 +136,10 @@ export class TileManager {
     }
 
     removeAllTiles() {
+        this.unloaded = true;
+        this.tileQueue = null;
+        clearTimeout(this.loadTimeout);
+        this.loadTimeout = null;
         this.tileMap.setAll(TileMap.EMPTY);
 
         this.tiles.forEach(tile => {
@@ -135,15 +149,10 @@ export class TileManager {
     }
 
     loadCloseTiles = () => {
-        if (this.unloaded) return;
-        if (!this.loadNextTile()) return;
-
-        if (this.loadTimeout) clearTimeout(this.loadTimeout);
-
-        if (this.currentlyLoading < 8) {
+        clearTimeout(this.loadTimeout);
+        this.loadTimeout = null;
+        if (this.loadNextTile() && this.currentlyLoading < MAX_CONCURRENT_LOADS) {
             this.loadTimeout = setTimeout(this.loadCloseTiles, 0);
-        } else {
-            this.loadTimeout = setTimeout(this.loadCloseTiles, 1000);
         }
     }
 
@@ -151,26 +160,12 @@ export class TileManager {
      * @returns {boolean}
      */
     loadNextTile() {
-        if (this.unloaded) return false;
-
-        let x = 0;
-        let z = 0;
-        let d = 1;
-        let m = 1;
-
-        while (m < Math.max(this.viewDistanceX, this.viewDistanceZ) * 2 + 1) {
-            while (2 * x * d < m) {
-                if (this.tryLoadTile(this.centerTile.x + x, this.centerTile.y + z)) return true;
-                x = x + d;
-            }
-            while (2 * z * d < m) {
-                if (this.tryLoadTile(this.centerTile.x + x, this.centerTile.y + z)) return true;
-                z = z + d;
-            }
-            d = -1 * d;
-            m = m + 1;
+        if (!this.tileQueue || this.currentlyLoading >= MAX_CONCURRENT_LOADS) return false;
+        let next;
+        while (!(next = this.tileQueue.next()).done) {
+            if (this.tryLoadTile(...next.value)) return true;
         }
-
+        this.tileQueue = null;
         return false;
     }
 
@@ -180,7 +175,7 @@ export class TileManager {
      * @returns {boolean}
      */
     tryLoadTile(x, z) {
-        if (this.unloaded) return false;
+        if (this.unloaded || this.currentlyLoading >= MAX_CONCURRENT_LOADS) return false;
 
         if (Math.abs(x - this.centerTile.x) > this.viewDistanceX) return false;
         if (Math.abs(z - this.centerTile.y) > this.viewDistanceZ) return false;
@@ -196,18 +191,18 @@ export class TileManager {
         this.tiles.set(tileHash, tile);
         tile.load(this.tileLoader)
             .then(() => {
-                if (this.unloaded) return;
+                if (this.unloaded || !tile.loaded) return;
                 dispatchEvent(this.events, "bluemapTileLoaded", {
                     tileManager: this,
                     tile: tile
                 });
-
-                if (this.loadTimeout) clearTimeout(this.loadTimeout);
-                this.loadTimeout = setTimeout(this.loadCloseTiles, 0);
             })
-            .catch(error => {})
+            .catch(error => alert(this.events, error, "warning"))
             .finally(() => {
                 this.currentlyLoading--;
+                if (this.tileQueue && this.loadTimeout === null) {
+                    this.loadTimeout = setTimeout(this.loadCloseTiles, 0);
+                }
             });
 
         return true;

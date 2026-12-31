@@ -74,9 +74,13 @@ export class RevalidatingTextureLoader extends Loader {
 
             loader.loadAsync(url, onProgress)
                 .then(async blob => {
-                    revalidatedUrls.add(url);
-
-                    const imageBitmap = await createImageBitmap(blob, {colorSpaceConversion: 'none'});
+                    let imageBitmap;
+                    try {
+                        imageBitmap = await createImageBitmap(blob, {colorSpaceConversion: 'none'});
+                    } catch (error) {
+                        revalidatedUrls.delete(url);
+                        throw error;
+                    }
                     texture.image = imageBitmap;
                     texture.addEventListener('dispose', () => imageBitmap.close());
                     texture.needsUpdate = true;

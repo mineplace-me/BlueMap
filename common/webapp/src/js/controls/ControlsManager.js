@@ -156,12 +156,13 @@ export class ControlsManager {
 				}
 			}
 
+			triggerDistance = Math.max(1, triggerDistance);
 			if (
 				this.lastMapUpdatePosition === null ||
 				this.lastMapUpdateDistance === null ||
 				Math.abs(this.lastMapUpdatePosition.x - this.position.x) >= triggerDistance ||
 				Math.abs(this.lastMapUpdatePosition.z - this.position.z) >= triggerDistance ||
-				(this.distance < 1000 && this.lastMapUpdateDistance >= 1000)
+				(this.distance < 1000) !== (this.lastMapUpdateDistance < 1000)
 			) {
 				this.lastMapUpdatePosition = this.position.clone();
 				this.lastMapUpdateDistance = this.distance;

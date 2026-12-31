@@ -137,6 +137,8 @@ function decodePrwm( buffer, offset ) {
         throw new Error( 'PRWM decoder: Offset should be a multiple of 4, received ' + offset );
     }
 
+    if ( array.length < 8 ) throw new Error( 'PRWM decoder: Truncated header' );
+
     if ( version === 0 ) {
         throw new Error( 'PRWM decoder: Invalid format version: 0' );
     } else if ( version !== 1 ) {
@@ -190,6 +192,7 @@ function decodePrwm( buffer, offset ) {
         cardinality = ( flags >> 4 & 0x03 ) + 1;
         encodingType = flags & 0x0F;
         arrayType = InvertedEncodingTypes[ encodingType ];
+        if ( !arrayType ) throw new Error( 'PRWM decoder: Unsupported attribute encoding' );
 
         pos ++;
 
@@ -218,17 +221,20 @@ function decodePrwm( buffer, offset ) {
             indicesNumber,
             bigEndian
         );
+        pos += indices.byteLength;
     }
 
     // read groups
     groups = [];
     pos = Math.ceil( pos / 4 ) * 4;
     while ( pos < array.length ) {
+        if ( pos + 4 > array.length ) throw new Error( 'PRBM decoder: Truncated material index' );
         next = read4ByteInt(array, pos);
         if (next === -1) {
             pos += 4;
             break;
         }
+        if ( pos + 12 > array.length ) throw new Error( 'PRBM decoder: Truncated material group' );
         groups.push({
             materialIndex:  next,
             start:          read4ByteInt(array, pos + 4),
@@ -268,7 +274,16 @@ export class PRBMLoader {
         loader.setResponseType( 'arraybuffer' );
 
         loader.load( url, function ( arrayBuffer ) {
-            onLoad( scope.parse( arrayBuffer ) );
+            let geometry;
+            try {
+                geometry = scope.parse( arrayBuffer );
+            } catch ( error ) {
+                scope.manager.itemError( url );
+                if ( onError ) onError( error );
+                else console.error( error );
+                return;
+            }
+            onLoad( geometry );
         }, onProgress, onError );
     }
 

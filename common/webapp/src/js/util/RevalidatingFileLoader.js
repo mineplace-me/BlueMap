@@ -285,7 +285,10 @@ export class RevalidatingFileLoader extends Loader {
             .then((data) => {
                 // A late response cannot replace the cache of a newer map.
                 if (loading[url] === loadingEntry) {
-                    if (!loadingEntry.signal.aborted) Cache.add(`file:${url}`, data);
+                    if (!loadingEntry.signal.aborted) {
+                        revalidatedUrls?.add(url);
+                        Cache.add(`file:${url}`, data);
+                    }
                     delete loading[url];
                 }
 

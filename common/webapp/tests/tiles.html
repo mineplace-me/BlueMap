@@ -1,0 +1,139 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BlueMap tile loading test</title>
+<link rel="stylesheet" href="../dist/bluemap.css">
+<style>#map-container { width: 480px; height: 300px; }</style>
+<div id="map-container"></div>
+<div id="map-ui"></div>
+<pre id="status">Testing…</pre>
+<script src="../dist/bluemap.umd.js"></script>
+<script src="fixture.js"></script>
+<script type="module">
+  await runMapTest("tile coverage, concurrency, PRBM decoding and failure recovery", async ({ map, root, data, check, tick, triangle }) => {
+    const until = async (condition, message) => {
+      const start = performance.now();
+      while (!condition()) {
+        check(performance.now() - start < 5000, message);
+        await tick();
+      }
+    };
+    const reject = async promise => {
+      try { await promise; } catch (error) { return error; }
+      throw new Error("Expected a rejected tile load");
+    };
+
+    await map.load("#map-ui");
+    const viewer = window.bluemap.mapViewer;
+    const cm = viewer.controlsManager;
+    const high = viewer.map.hiresTileManager;
+    const loader = high.tileLoader;
+    const path = (x, z) => loader.tilePath + BlueMap.pathFromCoords(x, z) + ".prbm";
+    for (const bytes of [2, 4]) {
+      const geo = loader.bufferGeometryLoader.parse(triangle(bytes).buffer);
+      check(geo.index.array.BYTES_PER_ELEMENT === bytes && geo.index.getX(2) === 2, "Wrong index buffer");
+      check(geo.groups.length === 1 && geo.groups[0].materialIndex === 7 && geo.groups[0].start === 0 &&
+        geo.groups[0].count === 3, "Index data was read as a material group");
+      geo.dispose();
+    }
+
+    data["truncated.prbm"] = () => new Response(triangle(2).slice(0, -8));
+    const invalid = await reject(new Promise((resolve, reject) => {
+      loader.bufferGeometryLoader.load("truncated.prbm", resolve, undefined, reject);
+    }));
+    check(invalid.message.includes("Truncated material group"), "Truncated group bypassed the loader error callback");
+
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const requests = [];
+    const queue = new BlueMap.TileManager({
+      async load(x, z) {
+        requests.push([x, z]);
+        await gate;
+        return new BlueMap.Three.Object3D();
+      },
+      dispose() {}
+    });
+    try {
+      for (let i = 0; i < 30; i++) queue.loadAroundTile(2, -3, 2, 2);
+      check(requests[0].join() === "2,-3" && requests.length === 8, "Moving updates overfilled the tile queue");
+      release();
+      await until(() => requests.length === 25 && queue.currentlyLoading === 0, "Missing edge of 5 by 5 tile area");
+      check(queue.scene.children.length === 25, "Loaded tile count mismatch");
+      queue.loadAroundTile(3, -3, 2, 1);
+      await until(() => queue.tiles.size === 15 && queue.currentlyLoading === 0, "Missing tiles after moving and shrinking");
+      check(requests.length === 28, "Overlapping tiles were requested twice");
+      let finish;
+      queue.tileLoader.load = () => new Promise(resolve => { finish = () => resolve(new BlueMap.Three.Object3D()); });
+      queue.loadAroundTile(50, 50, 1, 1);
+      queue.loadAroundTile(3, -3, 0, 0);
+      finish();
+      await until(() => queue.currentlyLoading === 0, "Canceled load stayed in the queue");
+      await tick();
+      check(!queue.tiles.size && !queue.scene.children.length, "Zero view distance still loaded tiles");
+    } finally {
+      release();
+      queue.unload();
+      queue.tileMap.texture.dispose();
+    }
+
+    viewer.clearTileCache();
+    const policies = [];
+    data[path(4, 5)] = request => {
+      policies.push(request.cache);
+      return new Response(triangle());
+    };
+    for (let i = 0; i < 2; i++) {
+      const model = await loader.load(4, 5);
+      model.geometry.dispose();
+    }
+    check(policies.join() === "no-cache,default", "A refreshed tile was forced to revalidate again");
+
+    // A malformed tile and a missing tile must not block the surrounding map or
+    // count as successful loads.
+    let loaded = 0;
+    root.addEventListener("bluemapTileLoaded", () => ++loaded);
+    for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) {
+      data[path(x, z)] = () => new Response(triangle());
+    }
+    data[path(0, 0)] = () => new Response(new Uint8Array([99, 1, 3]));
+    data[path(1, 1)] = () => new Response("", { status: 404 });
+    cm.position.set(2, 0, 2);
+    cm.distance = 100;
+    cm.updateCamera();
+    viewer.loadMapArea(2, 2, 32, 1);
+    await until(() => high.tiles.size === 9 && high.currentlyLoading === 0, "Failed tile stranded the queue");
+    check(loaded === 7 && high.scene.children.length === 7, "Wrong number of successful tile events");
+    cm.distance = 1000;
+    cm.updateCamera();
+    check(!high.tiles.size && !high.scene.children.length, "Zooming out retained hidden high resolution tiles");
+
+    const retries = [];
+    for (const tile of [path(0, 0), path(1, 1)]) data[tile] = request => {
+      retries.push(request.cache);
+      return new Response(triangle());
+    };
+    cm.distance = 100;
+    cm.updateCamera();
+    await until(() => high.tiles.size === 9 && high.currentlyLoading === 0, "Did not recover on zooming back in");
+    check(high.scene.children.length === 9 && retries.join() === "no-cache,no-cache", "Failed tiles were cached as good");
+
+    // Rejecting the pause hook must release the decoded low resolution texture.
+    const low = viewer.map.lowresTileManager[0].tileLoader;
+    const image = document.createElement("canvas");
+    const png = await new Promise(resolve => image.toBlob(resolve));
+    data[low.tilePath + "1/" + BlueMap.pathFromCoords(0, 0) + ".png"] = () => new Response(png);
+    const loadTexture = low.textureLoader.load.bind(low.textureLoader);
+    let releases = 0;
+    low.textureLoader.load = (...args) => {
+      const texture = loadTexture(...args);
+      texture.addEventListener("dispose", () => ++releases);
+      return texture;
+    };
+    low.loadBlocker = async () => { throw new Error("Synthetic pause failure"); };
+    const error = await reject(low.load(0, 0));
+    check(error.message === "Synthetic pause failure" && releases === 1, "Failed tile leaked its texture");
+    data[low.tilePath + "1/" + BlueMap.pathFromCoords(1, 0) + ".png"] = () => new Response(png);
+    const canceled = await reject(low.load(1, 0, () => true));
+    check(canceled.status === "cancelled" && releases === 2, "Canceled tile leaked its texture");
+  });
+</script>

@@ -23,7 +23,7 @@
  * THE SOFTWARE.
  */
 import {pathFromCoords} from "../util/Utils";
-import {BufferGeometryLoader, Mesh, Material} from "three";
+import {Mesh} from "three";
 import {PRBMLoader} from "./hires/PRBMLoader";
 import {RevalidatingFileLoader} from "../util/RevalidatingFileLoader";
 
@@ -62,41 +62,30 @@ export class TileLoader {
         this.fileLoader.abort();
     }
 
-    load = (tileX, tileZ, cancelCheck = () => false) => {
-        let tileUrl = this.tilePath + pathFromCoords(tileX, tileZ) + '.prbm';
+    load = async (tileX, tileZ, cancelCheck = () => false) => {
+        const tileUrl = this.tilePath + pathFromCoords(tileX, tileZ) + '.prbm';
+        const revalidatedUrls = this.revalidatedUrls;
+        this.fileLoader.setRevalidatedUrls(revalidatedUrls);
+        const data = await this.fileLoader.loadAsync(tileUrl);
+        if (!cancelCheck()) await this.loadBlocker();
+        if (cancelCheck()) throw {status: "cancelled"};
 
-        return new Promise((resolve, reject) => {
-            this.fileLoader.setRevalidatedUrls(this.revalidatedUrls);
-            this.fileLoader.load(tileUrl,
-                async data => {
+        let geometry;
+        try {
+            geometry = this.bufferGeometryLoader.parse(data);
+        } catch (error) {
+            revalidatedUrls?.delete(tileUrl);
+            throw error;
+        }
 
-                    await this.loadBlocker();
-                    if (cancelCheck()){
-                        reject({status: "cancelled"});
-                        return;
-                    }
-
-                    let geometry = this.bufferGeometryLoader.parse(data);
-
-                    let object = new Mesh(geometry, this.material);
-
-                    let tileSize = this.tileSettings.tileSize;
-                    let translate = this.tileSettings.translate;
-                    let scale = this.tileSettings.scale;
-                    object.position.set(tileX * tileSize.x + translate.x, 0, tileZ * tileSize.z + translate.z);
-                    object.scale.set(scale.x, 1, scale.z);
-
-                    object.userData.tileUrl = tileUrl;
-                    object.userData.tileType = "hires";
-
-                    object.updateMatrixWorld(true);
-
-                    resolve(object);
-                },
-                () => {},
-                reject
-            );
-        });
+        const object = new Mesh(geometry, this.material);
+        const {tileSize, translate, scale} = this.tileSettings;
+        object.position.set(tileX * tileSize.x + translate.x, 0, tileZ * tileSize.z + translate.z);
+        object.scale.set(scale.x, 1, scale.z);
+        object.userData.tileUrl = tileUrl;
+        object.userData.tileType = "hires";
+        object.updateMatrixWorld(true);
+        return object;
     }
 
 }

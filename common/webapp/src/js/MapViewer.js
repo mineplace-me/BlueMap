@@ -521,7 +521,7 @@ export class MapViewer {
 
 	clearTileCache() {
 		this.revalidatedUrls = new Set();
-		if (this.map) {
+		if (this.map?.isLoaded) {
 			for (let i = 0; i < this.map.lowresTileManager.length; i++) {
 				this.map.lowresTileManager[i].tileLoader.revalidatedUrls = this.revalidatedUrls;
 			}
